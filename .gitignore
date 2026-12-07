@@ -1,6 +1,7 @@
 # Build & distribution artifacts
 build/
 dist/
+data/
 *.pyc
 __pycache__/
 

@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AeroBoost</title>
+<style>
+  :root {
+    --bg-main: #111214;
+    --bg-sidebar: #0e0f12;
+    --bg-card: #17181c;
+    --bg-elevated: #1f2128;
+    --border: #26282f;
+    --accent: #10b981;
+    --accent-dim: rgba(16, 185, 129, 0.14);
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --info: #38bdf8;
+    --text-primary: #f4f4f5;
+    --text-secondary: #a1a1aa;
+    --text-muted: #71717a;
+    --radius: 12px;
+  }
+
+  [data-theme="telemetry"] {
+    --bg-main: #0d0f12;
+    --bg-sidebar: #0a0c0f;
+    --bg-card: #14171d;
+    --bg-elevated: #1b1f28;
+    --border: #222731;
+    --text-primary: #f8fafc;
+    --text-secondary: #94a3b8;
+    --text-muted: #64748b;
+    --radius: 10px;
+  }
+
+  [data-theme="bento"] {
+    --bg-main: #09090b;
+    --bg-sidebar: #09090b;
+    --bg-card: #121215;
+    --bg-elevated: #1a1a1f;
+    --border: #27272a;
+    --text-primary: #ffffff;
+    --text-secondary: #a1a1aa;
+    --text-muted: #71717a;
+    --radius: 14px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg-main); color: var(--text-primary);
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: "Cascadia Code", "Consolas", monospace; font-variant-numeric: tabular-nums; }
+  button, select { font-family: inherit; outline: none; }
+
+  .app-shell {
+    width: 100%; height: 100%;
+    display: flex; flex-direction: column;
+    border: 1px solid var(--border);
+    background: var(--bg-main);
+  }
+
+  /* Custom Frameless Titlebar */
+  .titlebar {
+    height: 36px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: flex-end;
+    padding: 0 8px;
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+    background: var(--bg-main);
+  }
+  .titlebar .drag-area { flex: 1; height: 100%; display: flex; align-items: center; gap: 8px; padding-left: 12px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+  .brand-bolt { width: 16px; height: 16px; flex-shrink: 0; display: inline-block; }
+  .brand-bolt-lg { width: 20px; height: 20px; flex-shrink: 0; display: inline-block; }
+  .win-btns { display: flex; gap: 2px; }
+  .win-btn {
+    width: 34px; height: 26px; border: none; background: transparent;
+    color: var(--text-secondary); border-radius: 6px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; font-size: 12px;
+    transition: background 0.15s, color 0.15s;
+  }
+  .win-btn:hover { background: var(--bg-elevated); color: var(--text-primary); }
+  .win-btn.close:hover { background: rgba(239,68,68,0.2); color: #fca5a5; }
+
+  /* Shared Controls */
+  .btn {
+    background: var(--bg-elevated); color: var(--text-primary);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 7px 14px; font-size: 12px; font-weight: 500; cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .btn:hover { background: #262932; border-color: #363945; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn.primary {
+    background: var(--accent); color: #052e16; border-color: var(--accent); font-weight: 600;
+  }
+  .btn.primary:hover { background: #0ea572; }
+  .btn.active-hud { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+
+  select.clean-select {
+    background: var(--bg-elevated); color: var(--text-primary);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 12px; font-size: 12px; cursor: pointer;
+  }
+  select.clean-select:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .lbl { font-size: 11px; color: var(--text-muted); font-weight: 500; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; padding: 4px 10px; border-radius: 6px;
+    background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-secondary);
+  }
+  .pill.ok { color: var(--accent); border-color: rgba(16,185,129,0.35); background: var(--accent-dim); }
+  .pill.warn { color: var(--warn); border-color: rgba(245,158,11,0.35); background: rgba(245,158,11,0.1); }
+  .pill.info { color: var(--info); border-color: rgba(56,189,248,0.35); background: rgba(56,189,248,0.1); }
+
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); display: inline-block; }
+  .dot.on { background: var(--accent); box-shadow: 0 0 8px rgba(16,185,129,0.5); }
+
+  .bar-track { width: 100%; height: 4px; background: var(--border); border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.35s ease; }
+
+  /* Layout Views */
+  .view-container { flex: 1; min-height: 0; display: none; }
+  .view-container.active { display: flex; }
+
+  /* ======================== 01 MINIMALIST ======================== */
+  #view-minimalist { width: 100%; height: 100%; }
+  .min-sidebar {
+    width: 205px; flex-shrink: 0; background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    padding: 18px 14px; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .min-brand { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; padding: 4px 10px 18px; display: flex; align-items: center; gap: 8px; }
+  .nav-list { display: flex; flex-direction: column; gap: 4px; }
+  .nav-item {
+    padding: 9px 12px; border-radius: 8px; font-size: 13px; color: var(--text-secondary);
+    cursor: pointer; border: none; background: transparent; text-align: left;
+    transition: background 0.15s, color 0.15s;
+  }
+  .nav-item:hover { background: rgba(255,255,255,0.04); color: var(--text-primary); }
+  .nav-item.active { background: var(--bg-elevated); color: var(--text-primary); font-weight: 600; }
+
+  .sb-footer { display: flex; flex-direction: column; gap: 8px; padding: 0 4px; }
+  .sb-meta { font-size: 11px; color: var(--text-muted); padding-top: 4px; }
+
+  .min-main { flex: 1; padding: 18px 24px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .min-header { display: flex; align-items: center; justify-content: space-between; }
+  .min-status { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+
+  .min-tab { display: none; flex: 1; min-height: 0; flex-direction: column; gap: 14px; }
+  .min-tab.active { display: flex; }
+
+  .hero-fps {
+    flex: 1.3; padding: 20px 24px;
+    display: grid; grid-template-columns: 230px 1fr; gap: 24px; align-items: center;
+  }
+  .fps-huge { font-size: 46px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; margin: 6px 0 8px; }
+  .fps-sub { font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
+  .spark-wrap { width: 100%; height: 100%; min-height: 130px; }
+
+  .cards-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .m-card { padding: 16px 18px; display: flex; flex-direction: column; justify-content: space-between; min-height: 110px; }
+  .m-card.clickable { cursor: pointer; transition: border-color 0.15s; }
+  .m-card.clickable:hover { border-color: #3a3e4a; }
+  .m-big { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin: 6px 0 4px; }
+  .m-sub { font-size: 12px; color: var(--text-secondary); }
+
+  .bottom-strip {
+    padding: 10px 16px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .strip-left { display: flex; align-items: center; gap: 12px; }
+  .strip-right { display: flex; align-items: center; gap: 8px; }
+
+  .list-box {
+    flex: 1; background: var(--bg-main); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 14px; overflow-y: auto;
+    font-size: 12px; color: var(--text-secondary); line-height: 1.7;
+  }
+
+  /* ======================== 02 TELEMETRY ======================== */
+  #view-telemetry { width: 100%; height: 100%; flex-direction: column; }
+  .tel-top {
+    padding: 12px 22px; background: var(--bg-sidebar); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .tel-body {
+    flex: 1; min-height: 0; padding: 16px 22px;
+    display: grid; grid-template-columns: 1.5fr 1fr; gap: 14px;
+  }
+  .tel-left { padding: 20px; display: flex; flex-direction: column; justify-content: space-between; }
+  .tel-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0 14px; }
+  .tel-stat-box { background: var(--bg-main); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+  .tel-right { display: flex; flex-direction: column; gap: 10px; justify-content: space-between; }
+  .tel-hw-card { flex: 1; padding: 12px 16px; display: flex; flex-direction: column; justify-content: space-between; }
+  .tel-bot {
+    padding: 12px 22px; background: var(--bg-sidebar); border-top: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+
+  /* ======================== 05 BENTO ======================== */
+  #view-bento { width: 100%; height: 100%; flex-direction: column; padding: 14px 22px 18px; gap: 12px; }
+  .ben-top { display: flex; align-items: center; justify-content: space-between; }
+  .ben-grid {
+    flex: 1; min-height: 0;
+    display: grid; grid-template-columns: 1.8fr 1fr; grid-template-rows: auto 1fr auto; gap: 12px;
+  }
+  .ben-boost { padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; }
+  .ben-fps { padding: 18px 22px; display: flex; flex-direction: column; justify-content: space-between; }
+  .ben-gpu {
+    grid-column: 2; grid-row: 1 / span 2;
+    padding: 20px; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  }
+  .ben-bot { grid-column: 1 / span 2; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+
+  /* Toast / Update Modal */
+  .toast {
+    position: fixed; bottom: 20px; right: 20px; z-index: 99;
+    background: var(--bg-elevated); border: 1px solid var(--border);
+    color: var(--text-primary); padding: 10px 16px; border-radius: 10px;
+    font-size: 12px; box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+    display: none;
+  }
+  .toast.show { display: block; }
+</style>
+</head>
+<body data-theme="minimalist">
+<div class="app-shell">
+  <!-- Frameless Window Titlebar -->
+  <div class="titlebar">
+    <div class="drag-area pywebview-drag-region">
+      <svg class="brand-bolt" viewBox="0 0 24 24" fill="none" aria-label="AeroBoost Logo">
+        <defs>
+          <linearGradient id="aeroBoltGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#38BDF8"/>
+            <stop offset="100%" stop-color="#2563EB"/>
+          </linearGradient>
+        </defs>
+        <path d="M13.2 2L4.5 13.4H11.2L10.1 22L19.5 10.2H12.7L13.2 2Z" fill="url(#aeroBoltGrad)"/>
+      </svg>
+      <span id="titlebar-label">AeroBoost v2.2.0</span>
+    </div>
+    <div class="win-btns">
+      <button class="win-btn" onclick="apiCall('minimize_window')" title="Minimize">&#8211;</button>
+      <button class="win-btn" onclick="apiCall('toggle_maximize')" title="Maximize">&#9633;</button>
+      <button class="win-btn close" onclick="apiCall('close_window')" title="Close">&#10005;</button>
+    </div>
+  </div>
+
+  <!-- ================= MINIMAL ================= -->
+  <div id="view-minimalist" class="view-container active">
+    <aside class="min-sidebar">
+      <div>
+        <div class="min-brand">
+          <svg class="brand-bolt-lg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M13.2 2L4.5 13.4H11.2L10.1 22L19.5 10.2H12.7L13.2 2Z" fill="url(#aeroBoltGrad)"/>
+          </svg>
+          <span>AeroBoost</span>
+        </div>
+        <div class="nav-list">
+          <button class="nav-item active" data-nav="Overview" onclick="switchNav('Overview')">Overview</button>
+          <button class="nav-item" data-nav="Telemetry" onclick="switchNav('Telemetry')">Telemetry</button>
+          <button class="nav-item" data-nav="Power Plan" onclick="switchNav('Power Plan')">Power Plan</button>
+          <button class="nav-item" data-nav="Audit Log" onclick="switchNav('Audit Log')">Audit Log</button>
+        </div>
+      </div>
+      <div class="sb-footer">
+        <div class="lbl" style="font-size:10px;letter-spacing:0.08em;">APPEARANCE</div>
+        <select class="clean-select theme-select" onchange="onThemeChange(this.value)">
+          <option value="minimalist">Minimal</option>
+          <option value="telemetry">Performance</option>
+          <option value="bento">Dashboard</option>
+        </select>
+        <button class="btn admin-elevate-btn" style="display:none;width:100%;" onclick="apiCall('restart_as_admin')" title="Required to read live in-game FPS">Run As Admin</button>
+        <button class="btn upd-btn" style="width:100%;" onclick="onCheckUpdate()">Check Update</button>
+        <div class="sb-meta" id="min-ver-meta">v2.2.0 • Standard</div>
+      </div>
+    </aside>
+
+    <main class="min-main">
+      <div class="min-header">
+        <div class="min-status">
+          <span class="dot boost-dot"></span>
+          <span class="boost-status-text">Normal Mode</span>
+        </div>
+        <button class="btn primary boost-toggle-btn" onclick="onToggleBoost()">Enable Boost</button>
+      </div>
+
+      <!-- Tab: Overview -->
+      <section id="tab-Overview" class="min-tab active">
+        <div class="card hero-fps">
+          <div>
+            <div class="lbl">Live FPS &amp; Frame Time</div>
+            <div class="fps-huge mono" id="min-fps-val">-- Hz</div>
+            <div class="fps-sub mono">
+              <div id="min-fps-ft">Open a game to see live FPS</div>
+              <div id="min-fps-low">1% Low: --</div>
+            </div>
+            <div style="margin-top:12px;"><span class="pill" id="min-fps-src">Checking sensor...</span></div>
+          </div>
+          <div class="spark-wrap" id="min-spark"></div>
+        </div>
+
+        <div class="cards-4">
+          <div class="card m-card">
+            <div class="lbl">CPU</div>
+            <div class="m-big mono" id="min-cpu-val">0%</div>
+            <div class="m-sub mono" id="min-cpu-sub">--°C • Standard</div>
+          </div>
+          <div class="card m-card clickable" onclick="apiCall('cycle_gpu')" title="Click to switch GPU">
+            <div class="lbl">GPU</div>
+            <div class="m-big mono" style="font-size:18px;" id="min-gpu-name">GPU 0</div>
+            <div class="m-sub mono" id="min-gpu-sub">0% • 0°C</div>
+          </div>
+          <div class="card m-card">
+            <div class="lbl">RAM</div>
+            <div class="m-big mono" style="font-size:20px;" id="min-ram-val">0.0 / 16 GB</div>
+            <div class="m-sub mono" id="min-ram-sub">Load: 0%</div>
+          </div>
+          <div class="card m-card clickable" onclick="apiCall('cycle_disk')" title="Click to switch Disk">
+            <div class="lbl">DISK</div>
+            <div class="m-big mono" style="font-size:22px;" id="min-disk-val">C</div>
+            <div class="m-sub mono" id="min-disk-sub">C: 0% • -- ms</div>
+          </div>
+        </div>
+
+        <div class="card bottom-strip">
+          <div class="strip-left">
+            <span class="lbl">Power Plan</span>
+            <select class="clean-select power-select" onchange="onPowerChange(this.value)"></select>
+          </div>
+          <div class="strip-right">
+            <button class="btn trim-btn" onclick="onTrimMemory()" title="Safely clears unused background RAM">Free Up RAM</button>
+            <select class="clean-select hud-pos-select" onchange="onHudPosChange(this.value)" title="Mini HUD Position">
+              <option value="top-center">HUD: Top Center</option>
+              <option value="top-left">HUD: Top Left</option>
+              <option value="top-right">HUD: Top Right</option>
+              <option value="bottom-left">HUD: Bottom Left</option>
+              <option value="bottom-right">HUD: Bottom Right</option>
+            </select>
+            <button class="btn hud-toggle-btn" onclick="onToggleHud()">Toggle Mini HUD</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab: Telemetry -->
+      <section id="tab-Telemetry" class="min-tab">
+        <div class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-weight:600;font-size:14px;">Hardware &amp; Running Apps</span>
+            <div style="display:flex;gap:8px;">
+              <select class="clean-select" id="tel-gpu-sel" onchange="onSelectGpu(this.value)"></select>
+              <select class="clean-select" id="tel-disk-sel" onchange="onSelectDisk(this.value)"></select>
+              <select class="clean-select" id="tel-mon-sel" onchange="onSelectMonitor(this.value)"></select>
+            </div>
+          </div>
+          <div class="list-box mono" id="min-proc-list">Loading active apps...</div>
+        </div>
+      </section>
+
+      <!-- Tab: Power Plan -->
+      <section id="tab-Power Plan" class="min-tab">
+        <div class="card" style="padding:20px;display:flex;flex-direction:column;gap:14px;">
+          <div style="font-weight:600;font-size:15px;">Power Plan &amp; Auto-Restore</div>
+          <div class="pill ok" id="min-init-plan">Original Plan: Balanced (Automatically restored when closed)</div>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <select class="clean-select power-select" onchange="onPowerChange(this.value)"></select>
+            <button class="btn" onclick="apiCall('rescan_power_plans')">Rescan Plans</button>
+            <button class="btn" onclick="onRestoreDefaults()">Restore Defaults</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab: Audit Log -->
+      <section id="tab-Audit Log" class="min-tab">
+        <div class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px;flex:1;min-height:0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-weight:600;font-size:14px;">Activity &amp; Safety Log</span>
+            <span class="pill ok">Safe &amp; Reversible</span>
+          </div>
+          <div class="list-box mono" id="min-audit-log"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ================= PERFORMANCE ================= -->
+  <div id="view-telemetry" class="view-container">
+    <div class="tel-top">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <svg class="brand-bolt-lg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M13.2 2L4.5 13.4H11.2L10.1 22L19.5 10.2H12.7L13.2 2Z" fill="url(#aeroBoltGrad)"/>
+        </svg>
+        <span style="font-size:16px;font-weight:700;">AeroBoost</span>
+        <span class="pill" id="tel-fps-src">Game Sensor Ready</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <select class="clean-select theme-select" onchange="onThemeChange(this.value)">
+          <option value="minimalist">Minimal</option>
+          <option value="telemetry">Performance</option>
+          <option value="bento">Dashboard</option>
+        </select>
+        <button class="btn admin-elevate-btn" style="display:none;" onclick="apiCall('restart_as_admin')">Run As Admin</button>
+        <button class="btn upd-btn" onclick="onCheckUpdate()">Check Update</button>
+        <button class="btn primary boost-toggle-btn" onclick="onToggleBoost()">Enable Boost</button>
+      </div>
+    </div>
+
+    <div class="tel-body">
+      <div class="card tel-left">
+        <div>
+          <div class="lbl">LIVE FPS &amp; FRAME TIME</div>
+          <div class="tel-stats">
+            <div class="tel-stat-box"><div class="lbl">AVG FPS</div><div class="mono" style="font-size:24px;font-weight:700;margin-top:4px;" id="tel-fps-val">--</div></div>
+            <div class="tel-stat-box"><div class="lbl">1% LOW</div><div class="mono" style="font-size:24px;font-weight:700;margin-top:4px;color:var(--warn);" id="tel-fps-low">--</div></div>
+            <div class="tel-stat-box"><div class="lbl">FRAME TIME</div><div class="mono" style="font-size:20px;font-weight:700;margin-top:6px;" id="tel-fps-ft">-- ms</div></div>
+            <div class="tel-stat-box"><div class="lbl">DISPLAY</div><div class="mono" style="font-size:20px;font-weight:700;margin-top:6px;color:var(--info);" id="tel-hz">-- Hz</div></div>
+          </div>
+        </div>
+        <div class="spark-wrap" style="min-height:220px;" id="tel-spark"></div>
+      </div>
+
+      <div class="tel-right">
+        <div class="card tel-hw-card" style="cursor:pointer;" onclick="apiCall('cycle_gpu')">
+          <div style="display:flex;justify-content:space-between;"><span class="lbl">GPU (CLICK TO SWITCH)</span><span class="mono" style="font-size:12px;" id="tel-gpu-name">GPU 0</span></div>
+          <div class="mono" style="font-size:15px;font-weight:600;" id="tel-gpu-sub">0% • 0°C • 0/0 MB</div>
+          <div class="bar-track"><div class="bar-fill" id="tel-gpu-bar" style="width:0%"></div></div>
+        </div>
+        <div class="card tel-hw-card">
+          <div style="display:flex;justify-content:space-between;"><span class="lbl">CPU</span><span class="mono" style="font-size:12px;" id="tel-cpu-sub">--°C • Standard</span></div>
+          <div class="mono" style="font-size:20px;font-weight:700;" id="tel-cpu-val">0%</div>
+          <div class="bar-track"><div class="bar-fill" id="tel-cpu-bar" style="width:0%;background:var(--info);"></div></div>
+        </div>
+        <div class="card tel-hw-card">
+          <div style="display:flex;justify-content:space-between;"><span class="lbl">MEMORY (RAM)</span><span class="mono" style="font-size:12px;" id="tel-ram-sub">0%</span></div>
+          <div class="mono" style="font-size:18px;font-weight:700;" id="tel-ram-val">0.0 / 16.0 GB</div>
+          <div class="bar-track"><div class="bar-fill" id="tel-ram-bar" style="width:0%"></div></div>
+        </div>
+        <div class="card tel-hw-card" style="cursor:pointer;" onclick="apiCall('cycle_disk')">
+          <div style="display:flex;justify-content:space-between;"><span class="lbl">STORAGE &amp; NETWORK</span><span class="mono" style="font-size:12px;" id="tel-ping">-- ms</span></div>
+          <div class="mono" style="font-size:16px;font-weight:600;" id="tel-disk-sub">C: 0% Active</div>
+          <div class="bar-track"><div class="bar-fill" id="tel-disk-bar" style="width:0%;background:var(--warn);"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tel-bot">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <select class="clean-select power-select" onchange="onPowerChange(this.value)"></select>
+        <span class="pill ok">Auto-Restore Active</span>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn trim-btn" onclick="onTrimMemory()" title="Safely clears unused background RAM">Free Up RAM</button>
+        <select class="clean-select hud-pos-select" onchange="onHudPosChange(this.value)" title="Mini HUD Position">
+          <option value="top-center">HUD: Top Center</option>
+          <option value="top-left">HUD: Top Left</option>
+          <option value="top-right">HUD: Top Right</option>
+          <option value="bottom-left">HUD: Bottom Left</option>
+          <option value="bottom-right">HUD: Bottom Right</option>
+        </select>
+        <button class="btn hud-toggle-btn" onclick="onToggleHud()">Toggle Mini HUD</button>
+        <button class="btn" onclick="onRestoreDefaults()">Restore Defaults</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= DASHBOARD ================= -->
+  <div id="view-bento" class="view-container">
+    <div class="ben-top">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <svg class="brand-bolt-lg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M13.2 2L4.5 13.4H11.2L10.1 22L19.5 10.2H12.7L13.2 2Z" fill="url(#aeroBoltGrad)"/>
+        </svg>
+        <span style="font-size:17px;font-weight:700;">AeroBoost</span>
+        <span class="pill" id="ben-ver-pill">v2.2.0</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <select class="clean-select theme-select" onchange="onThemeChange(this.value)">
+          <option value="minimalist">Minimal</option>
+          <option value="telemetry">Performance</option>
+          <option value="bento">Dashboard</option>
+        </select>
+        <button class="btn admin-elevate-btn" style="display:none;" onclick="apiCall('restart_as_admin')">Run As Admin</button>
+        <button class="btn upd-btn" onclick="onCheckUpdate()">Check Update</button>
+      </div>
+    </div>
+
+    <div class="ben-grid">
+      <div class="card ben-boost">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="dot boost-dot"></span>
+          <span style="font-weight:600;font-size:14px;" class="boost-status-text">Normal Mode</span>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;">
+          <select class="clean-select power-select" onchange="onPowerChange(this.value)"></select>
+          <button class="btn primary boost-toggle-btn" onclick="onToggleBoost()">Enable Boost</button>
+        </div>
+      </div>
+
+      <div class="card ben-fps">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+          <div>
+            <div class="lbl">LIVE FPS &amp; FRAME TIME</div>
+            <div class="fps-huge mono" style="font-size:40px;" id="ben-fps-val">-- Hz</div>
+          </div>
+          <div style="text-align:right;" class="mono">
+            <div style="font-size:12px;color:var(--text-secondary);" id="ben-fps-ft">-- ms</div>
+            <div style="font-size:12px;color:var(--text-secondary);" id="ben-fps-low">1% Low: --</div>
+            <div style="margin-top:6px;"><span class="pill" id="ben-fps-src">Sensor Ready</span></div>
+          </div>
+        </div>
+        <div class="spark-wrap" style="min-height:130px;margin-top:10px;" id="ben-spark"></div>
+      </div>
+
+      <div class="card ben-gpu" style="cursor:pointer;" onclick="apiCall('cycle_gpu')">
+        <div style="width:100%;display:flex;justify-content:space-between;">
+          <span class="lbl">GPU</span>
+          <span class="lbl" id="ben-gpu-name">GPU 0</span>
+        </div>
+        <div id="ben-gpu-ring"></div>
+        <div class="mono" style="font-size:12px;color:var(--text-secondary);" id="ben-gpu-sub">0°C • 0 / 0 MB VRAM</div>
+      </div>
+
+      <div class="ben-bot">
+        <div class="card" style="padding:14px 16px;">
+          <div class="lbl">CPU</div>
+          <div class="mono" style="font-size:22px;font-weight:700;margin:4px 0;" id="ben-cpu-val">0%</div>
+          <div class="lbl mono" id="ben-cpu-sub">--°C • Standard</div>
+        </div>
+        <div class="card" style="padding:14px 16px;">
+          <div class="lbl">RAM</div>
+          <div class="mono" style="font-size:18px;font-weight:700;margin:6px 0;" id="ben-ram-val">0.0 / 16 GB</div>
+          <div class="lbl mono" id="ben-ram-sub">Load: 0%</div>
+        </div>
+        <div class="card" style="padding:14px 16px;cursor:pointer;" onclick="apiCall('cycle_disk')">
+          <div class="lbl">DISK / PING</div>
+          <div class="mono" style="font-size:18px;font-weight:700;margin:6px 0;" id="ben-disk-val">C: 0%</div>
+          <div class="lbl mono" id="ben-ping">-- ms</div>
+        </div>
+        <div class="card" style="padding:10px 12px;display:flex;flex-direction:column;justify-content:center;gap:6px;">
+          <button class="btn trim-btn" onclick="onTrimMemory()" title="Safely clears unused background RAM">Free Up RAM</button>
+          <div style="display:flex;gap:6px;">
+            <select class="clean-select hud-pos-select" style="flex:1;padding:5px 6px;" onchange="onHudPosChange(this.value)" title="Mini HUD Position">
+              <option value="top-center">Top Center</option>
+              <option value="top-left">Top Left</option>
+              <option value="top-right">Top Right</option>
+              <option value="bottom-left">Bot Left</option>
+              <option value="bottom-right">Bot Right</option>
+            </select>
+            <button class="btn hud-toggle-btn" style="padding:5px 8px;" onclick="onToggleHud()">HUD</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
+  }
+
+  async function apiCall(method, ...args) {
+    if (!window.pywebview || !window.pywebview.api) return null;
+    try {
+      return await window.pywebview.api[method](...args);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function switchNav(tab) {
+    document.querySelectorAll(".nav-item").forEach(b => {
+      b.classList.toggle("active", b.dataset.nav === tab);
+    });
+    document.querySelectorAll(".min-tab").forEach(t => {
+      t.classList.toggle("active", t.id === "tab-" + tab);
+    });
+  }
+
+  async function onThemeChange(themeKey) {
+    await apiCall("switch_theme", themeKey);
+    applyThemeView(themeKey);
+    refreshState();
+  }
+
+  function applyThemeView(themeKey) {
+    document.body.setAttribute("data-theme", themeKey);
+    document.querySelectorAll(".theme-select").forEach(s => s.value = themeKey);
+    document.querySelectorAll(".view-container").forEach(v => v.classList.remove("active"));
+    const target = document.getElementById("view-" + themeKey);
+    if (target) target.classList.add("active");
+  }
+
+  async function onToggleBoost() {
+    const res = await apiCall("toggle_boost");
+    if (res) {
+      showToast(res.is_boosted ? "Gaming Boost enabled." : "Restored original Windows state.");
+      refreshState();
+    }
+  }
+
+  async function onPowerChange(guid) {
+    await apiCall("set_power_scheme", guid);
+    showToast("Target power plan updated.");
+  }
+
+  async function onHudPosChange(pos) {
+    await apiCall("set_hud_position", pos);
+    document.querySelectorAll(".hud-pos-select").forEach(s => s.value = pos);
+    showToast("Mini HUD position updated.");
+  }
+
+  async function onToggleHud() {
+    const visible = await apiCall("toggle_hud");
+    if (visible !== null) {
+      document.querySelectorAll(".hud-toggle-btn").forEach(b => {
+        b.textContent = visible ? "Mini HUD: Active" : "Toggle Mini HUD";
+        b.classList.toggle("active-hud", visible);
+      });
+    }
+  }
+
+  async function onSelectGpu(idx) { await apiCall("select_gpu", parseInt(idx, 10)); refreshState(); }
+  async function onSelectDisk(idx) { await apiCall("select_disk", parseInt(idx, 10)); refreshState(); }
+  async function onSelectMonitor(idx) { await apiCall("select_monitor", parseInt(idx, 10)); refreshState(); }
+
+  async function onTrimMemory() {
+    document.querySelectorAll(".trim-btn").forEach(b => { b.disabled = true; b.textContent = "Cleaning..."; });
+    const res = await apiCall("trim_memory");
+    document.querySelectorAll(".trim-btn").forEach(b => { b.disabled = false; b.textContent = "Free Up RAM"; });
+    if (res) showToast(`Cleared unused RAM across ${res.trimmed_processes} apps (~${res.freed_mb.toFixed(1)} MB freed).`);
+  }
+
+  async function onRestoreDefaults() {
+    await apiCall("restore_defaults");
+    showToast("All system settings restored to pre-boost defaults.");
+    refreshState();
+  }
+
+  async function onCheckUpdate() {
+    document.querySelectorAll(".upd-btn").forEach(b => { b.disabled = true; b.textContent = "Checking..."; });
+    const res = await apiCall("check_update", true);
+    document.querySelectorAll(".upd-btn").forEach(b => { b.disabled = false; b.textContent = "Check Update"; });
+    if (res && res.message) showToast(res.message);
+  }
+
+  function renderSparklineSVG(containerId, values, height) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    const w = 540, h = height || 130, pad = 8;
+    let inner = "";
+    for (const f of [0.25, 0.5, 0.75]) {
+      const y = (pad + f * (h - 2 * pad)).toFixed(1);
+      const x = (f * w).toFixed(1);
+      inner += `<line x1="0" y1="${y}" x2="${w}" y2="${y}" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>`;
+      inner += `<line x1="${x}" y1="0" x2="${x}" y2="${h}" stroke="rgba(255,255,255,0.06)" stroke-width="1"/>`;
+    }
+    if (!values || values.length < 2) {
+      inner += `<text x="${w/2}" y="${h/2}" text-anchor="middle" fill="#71717a" font-size="12">Open a game to see live FPS...</text>`;
+    } else {
+      const vmin = Math.min(...values), vmax = Math.max(...values);
+      const span = Math.max(20, (vmax - vmin) * 1.4);
+      const lowB = Math.max(0, vmin - span * 0.2);
+      const pts = values.map((v, i) => {
+        const x = 2 + (i / (values.length - 1)) * (w - 4);
+        const norm = Math.max(0.05, Math.min(0.95, (v - lowB) / span));
+        const y = (h - pad) - norm * (h - 2 * pad);
+        return [x.toFixed(1), y.toFixed(1)];
+      });
+      const poly = `0,${h} ` + pts.map(p => p.join(",")).join(" ") + ` ${w},${h}`;
+      const line = pts.map(p => p.join(",")).join(" ");
+      const gid = "grad_" + containerId;
+      inner += `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#10b981" stop-opacity="0.28"/><stop offset="100%" stop-color="#10b981" stop-opacity="0.0"/></linearGradient></defs>`;
+      inner += `<polygon points="${poly}" fill="url(#${gid})"/>`;
+      inner += `<polyline points="${line}" fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+    el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" height="100%" preserveAspectRatio="none">${inner}</svg>`;
+  }
+
+  function renderGpuRing(pct, color) {
+    const el = document.getElementById("ben-gpu-ring");
+    if (!el) return;
+    const size = 152, r = 58, c = 2 * Math.PI * r;
+    const offset = c - (Math.max(0, Math.min(100, pct)) / 100) * c;
+    el.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+      <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="#27272a" stroke-width="10"/>
+      <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${color}" stroke-width="10"
+        stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"
+        transform="rotate(-90 ${size/2} ${size/2})"/>
+      <text x="${size/2}" y="${size/2 + 7}" text-anchor="middle" fill="#ffffff" font-size="24" font-weight="700">${Math.round(pct)}%</text>
+    </svg>`;
+  }
+
+  let lastPowerHash = "";
+  function syncSelectOptions(sel, items, selectedVal) {
+    if (!sel) return;
+    sel.innerHTML = items.map(it => `<option value="${it.value}">${it.label}</option>`).join("");
+    if (selectedVal !== undefined) sel.value = String(selectedVal);
+  }
+
+  async function refreshState() {
+    const s = await apiCall("get_state");
+    if (!s) return;
+
+    if (document.body.getAttribute("data-theme") !== s.theme) {
+      applyThemeView(s.theme);
+    }
+
+    document.getElementById("titlebar-label").textContent = `AeroBoost v${s.version}`;
+    document.getElementById("min-ver-meta").textContent = `v${s.version} • ${s.is_admin ? "Admin" : "Standard"}`;
+    document.getElementById("ben-ver-pill").textContent = `v${s.version} • ${s.is_admin ? "Admin" : "Standard"}`;
+    document.querySelectorAll(".admin-elevate-btn").forEach(b => b.style.display = s.is_admin ? "none" : "inline-block");
+
+    // Boost status
+    document.querySelectorAll(".boost-dot").forEach(d => d.classList.toggle("on", s.is_boosted));
+    document.querySelectorAll(".boost-status-text").forEach(t => {
+      t.textContent = s.is_boosted ? "Gaming Boost: Active" : "Normal Mode";
+      t.style.color = s.is_boosted ? "var(--accent)" : "var(--text-primary)";
+    });
+    document.querySelectorAll(".boost-toggle-btn").forEach(b => {
+      b.textContent = s.is_boosted ? "Disable Boost" : "Enable Boost";
+      b.classList.toggle("primary", !s.is_boosted);
+    });
+    document.querySelectorAll(".hud-toggle-btn").forEach(b => {
+      b.textContent = s.hud_visible ? "Mini HUD: Active" : "Toggle Mini HUD";
+      b.classList.toggle("active-hud", s.hud_visible);
+    });
+    if (s.hud_position) {
+      document.querySelectorAll(".hud-pos-select").forEach(sel => sel.value = s.hud_position);
+    }
+
+    // Power options
+    const pHash = JSON.stringify(s.power_options) + "|" + s.selected_power_guid;
+    if (pHash !== lastPowerHash) {
+      lastPowerHash = pHash;
+      document.querySelectorAll(".power-select").forEach(sel => {
+        syncSelectOptions(sel, s.power_options, s.selected_power_guid);
+      });
+    }
+    document.querySelectorAll(".power-select").forEach(sel => sel.disabled = s.is_boosted);
+    document.getElementById("min-init-plan").textContent = `Original Plan: ${s.active_power_name} (Automatically restored when closed)`;
+
+    // FPS
+    const fi = s.fps_info || {};
+    const hz = s.display_hz || 60;
+    let fpsMain = `${hz} Hz`, fpsFt = "Open a game to see live FPS", fpsLow = "1% Low: --", srcText = "Game Sensor Ready", srcCls = "pill info";
+    if (fi.status === "LIVE" && fi.fps > 0) {
+      fpsMain = `${fi.fps} FPS`;
+      fpsFt = fi.frametime_ms ? `${fi.frametime_ms.toFixed(1)} ms frame time` : "-- ms";
+      fpsLow = fi.fps_1pct_low ? `1% Low: ${fi.fps_1pct_low}` : "1% Low: --";
+      srcText = "Live Game Sensor" + (fi.process_name ? ` • ${fi.process_name}` : "");
+      srcCls = "pill ok";
+    } else if (fi.status === "NEED_ADMIN") {
+      fpsMain = `${hz} Hz`;
+      fpsFt = "Run as Admin for live FPS";
+      fpsLow = "Click 'Run As Admin'";
+      srcText = "Admin Needed for FPS";
+      srcCls = "pill warn";
+    } else if (fi.status === "STANDBY") {
+      srcText = "Game Sensor Ready";
+      srcCls = "pill info";
+    }
+
+    document.getElementById("min-fps-val").textContent = fpsMain;
+    document.getElementById("min-fps-ft").textContent = fpsFt;
+    document.getElementById("min-fps-low").textContent = fpsLow;
+    const minSrc = document.getElementById("min-fps-src");
+    minSrc.textContent = srcText; minSrc.className = srcCls;
+
+    document.getElementById("tel-fps-val").textContent = fi.status === "LIVE" && fi.fps ? fi.fps : hz;
+    document.getElementById("tel-fps-low").textContent = fi.fps_1pct_low || "--";
+    document.getElementById("tel-fps-ft").textContent = fi.frametime_ms ? `${fi.frametime_ms.toFixed(1)} ms` : "-- ms";
+    document.getElementById("tel-hz").textContent = `${hz} Hz`;
+    const telSrc = document.getElementById("tel-fps-src");
+    telSrc.textContent = srcText; telSrc.className = srcCls;
+
+    document.getElementById("ben-fps-val").textContent = fpsMain;
+    document.getElementById("ben-fps-ft").textContent = fpsFt;
+    document.getElementById("ben-fps-low").textContent = fpsLow;
+    const benSrc = document.getElementById("ben-fps-src");
+    benSrc.textContent = srcText; benSrc.className = srcCls;
+
+    renderSparklineSVG("min-spark", s.fps_history, 140);
+    renderSparklineSVG("tel-spark", s.fps_history, 220);
+    renderSparklineSVG("ben-spark", s.fps_history, 130);
+
+    // Hardware
+    const cpu = Math.round(s.cpu_percent || 0);
+    const cpuTemp = (s.cpu_temp_c !== null && s.cpu_temp_c !== undefined) ? `${s.cpu_temp_c}°C` : "--°C";
+    const timerTxt = s.timer_active ? "Fast Response" : "Standard";
+    const cpuSubTxt = `${cpuTemp} • ${timerTxt}`;
+    document.getElementById("min-cpu-val").textContent = `${cpu}%`;
+    document.getElementById("min-cpu-sub").textContent = cpuSubTxt;
+    document.getElementById("tel-cpu-val").textContent = `${cpu}%`;
+    document.getElementById("tel-cpu-sub").textContent = cpuSubTxt;
+    document.getElementById("tel-cpu-bar").style.width = `${cpu}%`;
+    document.getElementById("ben-cpu-val").textContent = `${cpu}%`;
+    document.getElementById("ben-cpu-sub").textContent = cpuSubTxt;
+
+    const g = s.active_gpu || {};
+    const gPct = g.utilization || 0, gTemp = g.temp_c || 0;
+    const gTxt = `${gPct}%` + (gTemp > 0 ? ` • ${gTemp}°C` : "");
+    document.getElementById("min-gpu-name").textContent = g.short_name || "GPU";
+    document.getElementById("min-gpu-sub").textContent = gTxt;
+    document.getElementById("tel-gpu-name").textContent = g.short_name || "GPU";
+    document.getElementById("tel-gpu-sub").textContent = `${gTxt} • ${g.vram_used_mb || 0}/${g.vram_total_mb || 0} MB`;
+    document.getElementById("tel-gpu-bar").style.width = `${gPct}%`;
+    document.getElementById("ben-gpu-name").textContent = g.short_name || "GPU";
+    document.getElementById("ben-gpu-sub").textContent = `${gTemp > 0 ? gTemp + "°C • " : ""}${g.vram_used_mb || 0}/${g.vram_total_mb || 0} MB`;
+    renderGpuRing(gPct, gTemp > 80 ? "#ef4444" : "#10b981");
+
+    const r = s.ram || {};
+    const rUsed = (r.used_gb || 0).toFixed(1), rTot = Math.round(r.total_gb || 16), rPct = r.load_percent || 0;
+    document.getElementById("min-ram-val").textContent = `${rUsed} / ${rTot} GB`;
+    document.getElementById("min-ram-sub").textContent = `Load: ${rPct}%`;
+    document.getElementById("tel-ram-val").textContent = `${rUsed} / ${rTot} GB`;
+    document.getElementById("tel-ram-sub").textContent = `${rPct}%`;
+    document.getElementById("tel-ram-bar").style.width = `${rPct}%`;
+    document.getElementById("ben-ram-val").textContent = `${rUsed} / ${rTot} GB`;
+    document.getElementById("ben-ram-sub").textContent = `Load: ${rPct}%`;
+
+    const d = s.active_disk || {};
+    const dPct = Math.round(d.active_time_pct || 0), dLet = d.letter || "C";
+    const ping = s.ping_ms > 0 ? `${s.ping_ms} ms` : "-- ms";
+    document.getElementById("min-disk-val").textContent = dLet;
+    document.getElementById("min-disk-sub").textContent = `${dLet}: ${dPct}% • ${ping}`;
+    document.getElementById("tel-disk-sub").textContent = `${dLet}: ${dPct}% Active`;
+    document.getElementById("tel-disk-bar").style.width = `${dPct}%`;
+    document.getElementById("tel-ping").textContent = ping;
+    document.getElementById("ben-disk-val").textContent = `${dLet}: ${dPct}%`;
+    document.getElementById("ben-ping").textContent = `Ping: ${ping}`;
+
+    // Selectors in Telemetry tab
+    syncSelectOptions(document.getElementById("tel-gpu-sel"), s.gpu_options, s.selected_gpu_index);
+    syncSelectOptions(document.getElementById("tel-disk-sel"), s.disk_options, s.selected_disk_index);
+    syncSelectOptions(document.getElementById("tel-mon-sel"), s.mon_options, s.selected_monitor_index);
+
+    // Top Processes & Audit Log
+    const procEl = document.getElementById("min-proc-list");
+    if (procEl && s.top_processes) {
+      procEl.innerHTML = s.top_processes.map(p =>
+        `<div>${p.name.padEnd(28, "\u00a0")} ${p.ram_mb.toFixed(1).padStart(7, "\u00a0")} MB &nbsp; PID ${p.pid}</div>`
+      ).join("");
+    }
+    const logEl = document.getElementById("min-audit-log");
+    if (logEl && s.audit_logs) {
+      logEl.innerHTML = s.audit_logs.map(l => `<div>${l.replace(/</g, "&lt;")}</div>`).join("");
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+  }
+
+  window.addEventListener("pywebviewready", () => {
+    refreshState();
+    setInterval(refreshState, 1000);
+  });
+</script>
+</body>
+</html>

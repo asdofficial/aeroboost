@@ -1,0 +1,503 @@
+"""
+AeroBoost v2.1.0 - Edge WebView2 UI Bridge & Window Host
+Connects the HTML/CSS/SVG frontend (Concepts 01, 02, 05) to the native Python backend.
+"""
+import ctypes
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.request
+import webview
+
+from src.config import (
+    APP_NAME, APP_VERSION, THEMES, HUD_POSITIONS,
+    REMOTE_VERSION_URL, DIRECT_UPDATE_URL,
+    load_ui_settings, save_ui_settings,
+)
+from src.core_optimizer import OptimizerEngine, is_admin, get_available_power_schemes
+from src.hardware_monitor import HardwareMonitor
+from src.overlay_window import get_system_monitors
+from src.ui_main import _parse_version_tuple, _is_https_url, _validate_pe_binary
+
+HUD_WIDTH = 400
+HUD_HEIGHT = 28
+
+
+def _get_dpi_scale() -> float:
+    """Return Windows system DPI scale factor (e.g. 1.25 at 125%)."""
+    try:
+        dpi = ctypes.windll.user32.GetDpiForSystem()
+        if dpi and dpi > 0:
+            return dpi / 96.0
+    except Exception:
+        pass
+    return 1.0
+
+
+def get_web_dir() -> str:
+    """Locate src/web directory in both source and PyInstaller frozen mode."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        cand = os.path.join(sys._MEIPASS, "src", "web")
+        if os.path.exists(cand):
+            return cand
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+
+
+class AeroBoostBridge:
+    """JS-accessible Python API exposed via pywebview."""
+    def __init__(self):
+        self.optimizer = OptimizerEngine()
+        self.monitor = HardwareMonitor()
+        self.memory_mgr = self.monitor.mem_manager
+
+        self.admin_mode = is_admin()
+        self.power_schemes = get_available_power_schemes()
+        self.selected_power_guid = "AUTO"
+        for s in self.power_schemes:
+            if "gaming mode" in s["name"].lower():
+                self.selected_power_guid = s["guid"]
+                break
+
+        cfg = load_ui_settings()
+        self.theme = cfg.get("theme", "minimalist")
+        if self.theme not in THEMES:
+            self.theme = "minimalist"
+        self.hud_position = cfg.get("hud_position", "top-center")
+        if self.hud_position not in HUD_POSITIONS:
+            self.hud_position = "top-center"
+
+        self.fps_history = []
+        self.audit_logs = [
+            f"[INFO] AeroBoost v{APP_VERSION} ready. Zero-injection ETW + State Vault armed."
+        ]
+        if self.optimizer.recovered_unclean_vault:
+            self.audit_logs.append("[WARN] Previous active boost vault found; click Restore Defaults if needed.")
+
+        self._main_win = None
+        self._hud_win = None
+        self.hud_visible = False
+        self._maximized = False
+        self._lock = threading.Lock()
+
+    def attach_window(self, win):
+        self._main_win = win
+
+    def attach_hud_window(self, hud_win):
+        self._hud_win = hud_win
+        self._hud_win.events.closed += self._on_hud_closed
+
+    def start_backend(self):
+        self.monitor.start_polling(interval=1.0)
+        fps_init = self.monitor.get_snapshot().get("fps_info", {})
+        if fps_init.get("reason"):
+            self._append_log(f"[FPS] {fps_init['reason']}")
+
+    def stop_backend(self):
+        try:
+            self.optimizer.safe_revert()
+        except Exception:
+            pass
+        try:
+            self.monitor.stop_polling()
+        except Exception:
+            pass
+        if self._hud_win is not None:
+            try:
+                self._hud_win.destroy()
+            except Exception:
+                pass
+            self._hud_win = None
+
+    def _append_log(self, msg: str):
+        with self._lock:
+            self.audit_logs.append(msg)
+            if len(self.audit_logs) > 250:
+                self.audit_logs = self.audit_logs[-250:]
+
+    def _drain_optimizer_logs(self):
+        for entry in self.optimizer.pop_logs():
+            self._append_log(entry)
+
+    # -------------------------------------------------------------------
+    # State Queries
+    # -------------------------------------------------------------------
+    def get_state(self) -> dict:
+        self._drain_optimizer_logs()
+        snap = self.monitor.get_snapshot()
+        fi = snap.get("fps_info", {})
+        if fi.get("status") == "LIVE" and fi.get("fps"):
+            self.fps_history.append(fi["fps"])
+            if len(self.fps_history) > 40:
+                self.fps_history = self.fps_history[-40:]
+
+        power_options = [{"value": "AUTO", "label": "AUTO (Recommended)"}]
+        active_name = "Balanced"
+        for s in self.power_schemes:
+            power_options.append({"value": s["guid"], "label": f"{s['name']} ({s['guid'][:8]})"})
+            if s.get("is_active"):
+                active_name = s["name"]
+
+        return {
+            "version": APP_VERSION,
+            "is_admin": self.admin_mode,
+            "theme": self.theme,
+            "is_boosted": self.optimizer.is_boosted,
+            "timer_active": self.optimizer.timer_resolution_active,
+            "selected_power_guid": self.selected_power_guid,
+            "active_power_name": active_name,
+            "power_options": power_options,
+            "hud_visible": self.hud_visible,
+            "hud_position": self.hud_position,
+            "fps_info": fi,
+            "fps_history": list(self.fps_history),
+            "display_hz": snap.get("display_hz", 60),
+            "cpu_percent": snap.get("cpu_percent", 0.0),
+            "cpu_temp_c": snap.get("cpu_temp_c"),
+            "active_gpu": snap.get("active_gpu", {}),
+            "ram": snap.get("ram", {}),
+            "active_disk": snap.get("active_disk", {}),
+            "ping_ms": snap.get("ping_ms", -1),
+            "top_processes": snap.get("top_processes", []),
+            "gpu_options": [{"value": str(g["index"]), "label": f"GPU {g['index']}: {g['short_name']}"} for g in self.monitor.gpus],
+            "disk_options": [{"value": str(d["index"]), "label": f"Disk {d['index']}: {d['letter']}:"} for d in self.monitor.drives],
+            "mon_options": [{"value": str(m["index"]), "label": m["label"]} for m in self.monitor.attached_monitors],
+            "selected_gpu_index": self.monitor.selected_gpu_index,
+            "selected_disk_index": self.monitor.selected_disk_index,
+            "selected_monitor_index": self.monitor.selected_monitor_index,
+            "audit_logs": list(self.audit_logs),
+        }
+
+    def get_hud_state(self) -> dict:
+        snap = self.monitor.get_snapshot()
+        fi = snap.get("fps_info", {})
+        hz = snap.get("display_hz", 60)
+        fps = fi.get("fps")
+        ft = fi.get("frametime_ms")
+
+        if fi.get("status") == "LIVE" and fps:
+            fps_text = f"{fps} FPS" + (f" {ft:.1f}ms" if ft else "")
+            fps_class = "ok" if fps >= 60 else ("warn" if fps >= 30 else "danger")
+        elif fi.get("status") == "NEED_ADMIN":
+            fps_text = "Need Admin"
+            fps_class = "warn"
+        elif fi.get("status") == "STANDBY":
+            fps_text = f"{hz} Hz"
+            fps_class = "info"
+        else:
+            fps_text = f"{hz} Hz"
+            fps_class = "muted"
+
+        cpu = snap.get("cpu_percent", 0.0)
+        cpu_temp = snap.get("cpu_temp_c")
+        cpu_class = "danger" if cpu > 85 else ("warn" if cpu > 65 else "")
+        cpu_text = f"CPU {cpu:.0f}% {cpu_temp}°C" if cpu_temp is not None else f"CPU {cpu:.0f}% --°C"
+
+        g = snap.get("active_gpu", {})
+        g_pct = g.get("utilization", 0)
+        g_temp = g.get("temp_c", 0)
+        g_name = (g.get("name") or "").lower()
+        tag = "NV" if g.get("is_nvidia") else ("AMD" if "amd" in g_name or "radeon" in g_name else "GPU")
+        gpu_text = f"{tag} {g_pct}%" + (f" {g_temp}°C" if g_temp > 0 else "")
+
+        ram = snap.get("ram", {})
+        ram_text = f"RAM {ram.get('used_gb', 0.0):.1f}G"
+
+        return {
+            "fps_text": fps_text,
+            "fps_class": fps_class,
+            "cpu_text": cpu_text,
+            "cpu_class": cpu_class,
+            "gpu_text": gpu_text,
+            "ram_text": ram_text,
+        }
+
+    # -------------------------------------------------------------------
+    # Controls & Actions
+    # -------------------------------------------------------------------
+    def switch_theme(self, theme_key: str) -> str:
+        if theme_key in THEMES:
+            self.theme = theme_key
+            save_ui_settings({"theme": theme_key, "hud_position": self.hud_position})
+        return self.theme
+
+    def _compute_hud_coords(self, position: str) -> tuple:
+        monitors = get_system_monitors()
+        idx = self.monitor.selected_monitor_index
+        mon = monitors[idx] if 0 <= idx < len(monitors) else monitors[0]
+        scale = _get_dpi_scale()
+        lx = int(mon["x"] / scale)
+        ly = int(mon["y"] / scale)
+        lw = int(mon["w"] / scale)
+        lh = int(mon["h"] / scale)
+
+        if position == "top-left":
+            return lx + 12, ly + 10
+        if position == "top-right":
+            return lx + max(0, lw - HUD_WIDTH - 12), ly + 10
+        if position == "bottom-left":
+            return lx + 12, ly + max(0, lh - HUD_HEIGHT - 44)
+        if position == "bottom-right":
+            return lx + max(0, lw - HUD_WIDTH - 12), ly + max(0, lh - HUD_HEIGHT - 44)
+        return lx + max(0, (lw - HUD_WIDTH) // 2), ly + 10
+
+    def set_hud_position(self, position: str) -> str:
+        if position in HUD_POSITIONS:
+            self.hud_position = position
+            save_ui_settings({"theme": self.theme, "hud_position": position})
+            if self._hud_win is not None and self.hud_visible:
+                hx, hy = self._compute_hud_coords(position)
+                try:
+                    self._hud_win.move(hx, hy)
+                except Exception:
+                    pass
+        return self.hud_position
+
+    def toggle_boost(self) -> dict:
+        if not self.optimizer.is_boosted:
+            res = self.optimizer.enable_gaming_boost(target_power_guid=self.selected_power_guid)
+            self._append_log("[BOOST] Gaming Mode Activated (1.0ms Timer, Power Plan, TCP).")
+            if res.get("boosted_games"):
+                self._append_log(f"[GAME] Elevated priority: {', '.join(res['boosted_games'])}")
+        else:
+            self.optimizer.safe_revert()
+            self._append_log("[RESTORE] Restored initial power plan & default Windows settings.")
+        self._drain_optimizer_logs()
+        return {"is_boosted": self.optimizer.is_boosted}
+
+    def set_power_scheme(self, guid: str):
+        self.selected_power_guid = guid or "AUTO"
+        self._append_log(f"[PLAN] Target power plan updated: {self.selected_power_guid}")
+
+    def rescan_power_plans(self) -> int:
+        self.power_schemes = get_available_power_schemes()
+        self._append_log(f"[PLAN] Rescanned power schemes: {len(self.power_schemes)} found.")
+        return len(self.power_schemes)
+
+    def select_gpu(self, idx: int):
+        if 0 <= idx < len(self.monitor.gpus):
+            self.monitor.selected_gpu_index = idx
+
+    def select_disk(self, idx: int):
+        if 0 <= idx < len(self.monitor.drives):
+            self.monitor.selected_disk_index = idx
+
+    def select_monitor(self, idx: int):
+        if 0 <= idx < len(self.monitor.attached_monitors):
+            self.monitor.selected_monitor_index = idx
+
+    def cycle_gpu(self):
+        if len(self.monitor.gpus) > 1:
+            self.monitor.selected_gpu_index = (self.monitor.selected_gpu_index + 1) % len(self.monitor.gpus)
+
+    def cycle_disk(self):
+        if len(self.monitor.drives) > 1:
+            self.monitor.selected_disk_index = (self.monitor.selected_disk_index + 1) % len(self.monitor.drives)
+
+    def trim_memory(self) -> dict:
+        res = self.memory_mgr.safe_purge_ram()
+        self._append_log(f"[RAM] Trimmed working sets across {res['trimmed_processes']} processes (~{res['freed_mb']:.1f} MB freed).")
+        return res
+
+    def restore_defaults(self):
+        self.optimizer.safe_revert()
+        self._drain_optimizer_logs()
+        self._append_log("[RESTORE] All settings restored to pre-boost defaults.")
+
+    def toggle_hud(self) -> bool:
+        if self.hud_visible and self._hud_win is not None:
+            try:
+                self._hud_win.hide()
+            except Exception:
+                pass
+            self.hud_visible = False
+            self._append_log("[HUD] Mini HUD hidden.")
+            return False
+
+        hx, hy = self._compute_hud_coords(self.hud_position)
+        if self._hud_win is not None:
+            try:
+                self._hud_win.move(hx, hy)
+                self._hud_win.show()
+                self.hud_visible = True
+                self._append_log("[HUD] Mini HUD shown.")
+                return True
+            except Exception:
+                self._hud_win = None
+
+        hud_url = os.path.join(get_web_dir(), "hud.html")
+        self._hud_win = webview.create_window(
+            "AeroBoost Mini HUD",
+            url=hud_url,
+            js_api=self,
+            width=HUD_WIDTH,
+            height=HUD_HEIGHT,
+            min_size=(340, 24),
+            x=hx,
+            y=hy,
+            resizable=False,
+            frameless=True,
+            on_top=True,
+            focus=False,
+            background_color="#111214",
+        )
+        self._hud_win.events.closed += self._on_hud_closed
+        self.hud_visible = True
+        self._append_log("[HUD] Mini HUD opened (Always-On-Top).")
+        return True
+
+    def _on_hud_closed(self):
+        self._hud_win = None
+        self.hud_visible = False
+
+    def restart_as_admin(self):
+        if self.admin_mode:
+            return False
+        try:
+            exe_or_py = sys.executable
+            args = None if getattr(sys, "frozen", False) else f'"{os.path.abspath(sys.argv[0])}"'
+            ret = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe_or_py, args, None, 1)
+            if int(ret) > 32:
+                self.close_window()
+                return True
+            self._append_log("[INFO] Administrator elevation cancelled.")
+        except Exception as e:
+            self._append_log(f"[WARN] Elevation failed: {e}")
+        return False
+
+    def check_update(self, manual: bool = True) -> dict:
+        try:
+            if not _is_https_url(REMOTE_VERSION_URL):
+                return {"update": False, "message": "Insecure update URL."}
+            req = urllib.request.Request(REMOTE_VERSION_URL, headers={"User-Agent": "AeroBoost-Updater"})
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                remote_raw = resp.read().decode("utf-8").strip()
+            remote_ver = remote_raw.split("|")[0].strip()
+            if _parse_version_tuple(remote_ver) > _parse_version_tuple(APP_VERSION):
+                if getattr(sys, "frozen", False) and _is_https_url(DIRECT_UPDATE_URL):
+                    self._download_and_apply_update()
+                    return {"update": True, "message": f"Downloading v{remote_ver}..."}
+                return {"update": True, "message": f"New version v{remote_ver} available on GitHub."}
+            return {"update": False, "message": f"AeroBoost is up to date (v{APP_VERSION})."}
+        except Exception:
+            return {"update": False, "message": "Update check failed. Check internet connection."}
+
+    def _download_and_apply_update(self):
+        def _worker():
+            tmp_dir = None
+            try:
+                current_exe = sys.executable
+                tmp_dir = tempfile.mkdtemp(prefix="aeroboost_upd_")
+                new_exe = os.path.join(tmp_dir, "AeroBoost_update.exe")
+                bat_path = os.path.join(tmp_dir, "aeroboost_self_update.bat")
+                req = urllib.request.Request(DIRECT_UPDATE_URL, headers={"User-Agent": "AeroBoost-Updater"})
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    total = int(resp.headers.get("Content-Length", 0) or 0)
+                    with open(new_exe, "wb") as f:
+                        while True:
+                            chunk = resp.read(65536)
+                            if not chunk:
+                                break
+                            f.write(chunk)
+                ok_pe, reason = _validate_pe_binary(new_exe, expected_len=total)
+                if not ok_pe:
+                    raise ValueError(reason)
+
+                safe_new = new_exe.replace("%", "%%")
+                safe_cur = current_exe.replace("%", "%%")
+                safe_dir = tmp_dir.replace("%", "%%")
+                bat_script = (
+                    "@echo off\r\n"
+                    "set /a tries=0\r\n"
+                    "timeout /t 2 /nobreak >nul\r\n"
+                    ":retry\r\n"
+                    f"move /y \"{safe_new}\" \"{safe_cur}\" >nul 2>&1\r\n"
+                    "if errorlevel 1 (\r\n"
+                    "    set /a tries+=1\r\n"
+                    "    if %tries% GEQ 15 goto cleanup\r\n"
+                    "    timeout /t 1 /nobreak >nul\r\n"
+                    "    goto retry\r\n"
+                    ")\r\n"
+                    f"start \"\" \"{safe_cur}\"\r\n"
+                    ":cleanup\r\n"
+                    f"rmdir /s /q \"{safe_dir}\" >nul 2>&1\r\n"
+                )
+                with open(bat_path, "w", encoding="utf-8") as bf:
+                    bf.write(bat_script)
+                self.stop_backend()
+                subprocess.Popen(["cmd", "/c", bat_path], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
+                os._exit(0)
+            except Exception as e:
+                if tmp_dir and os.path.exists(tmp_dir):
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
+                self._append_log(f"[WARN] Auto-update failed: {e}")
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    # Window Controls
+    def minimize_window(self):
+        if self._main_win:
+            self._main_win.minimize()
+
+    def toggle_maximize(self):
+        if not self._main_win:
+            return
+        if self._maximized:
+            self._main_win.restore()
+            self._maximized = False
+        else:
+            self._main_win.maximize()
+            self._maximized = True
+
+    def close_window(self):
+        self.stop_backend()
+        if self._main_win:
+            try:
+                self._main_win.destroy()
+            except Exception:
+                pass
+
+
+def launch_webview_app():
+    """Start AeroBoost with modern Edge WebView2 UI."""
+    bridge = AeroBoostBridge()
+    index_path = os.path.join(get_web_dir(), "index.html")
+    win = webview.create_window(
+        f"{APP_NAME} v{APP_VERSION}",
+        url=index_path,
+        js_api=bridge,
+        width=980,
+        height=660,
+        min_size=(900, 620),
+        frameless=True,
+        easy_drag=False,
+        background_color="#111214",
+    )
+    bridge.attach_window(win)
+    win.events.closed += bridge.stop_backend
+
+    # Pre-create hidden Mini HUD so Toggle Mini HUD is instant (<10ms)
+    hx, hy = bridge._compute_hud_coords(bridge.hud_position)
+    hud_url = os.path.join(get_web_dir(), "hud.html")
+    hud_win = webview.create_window(
+        "AeroBoost Mini HUD",
+        url=hud_url,
+        js_api=bridge,
+        width=HUD_WIDTH,
+        height=HUD_HEIGHT,
+        min_size=(340, 24),
+        x=hx,
+        y=hy,
+        hidden=True,
+        resizable=False,
+        frameless=True,
+        on_top=True,
+        focus=False,
+        background_color="#111214",
+    )
+    bridge.attach_hud_window(hud_win)
+
+    bridge.start_backend()
+    webview.start(debug=False)

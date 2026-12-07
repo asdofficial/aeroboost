@@ -5,6 +5,7 @@ Zero process terminations, zero risk of data loss.
 """
 import ctypes
 from ctypes import wintypes
+import os
 import time
 
 PROCESS_QUERY_INFORMATION = 0x0400
@@ -25,6 +26,29 @@ class MEMORYSTATUSEX(ctypes.Structure):
     ]
 
 
+_kernel32 = ctypes.windll.kernel32
+_psapi = ctypes.windll.psapi
+
+_kernel32.GlobalMemoryStatusEx.argtypes = [ctypes.POINTER(MEMORYSTATUSEX)]
+_kernel32.GlobalMemoryStatusEx.restype = wintypes.BOOL
+
+_kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+_kernel32.OpenProcess.restype = wintypes.HANDLE
+
+_kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+_kernel32.CloseHandle.restype = wintypes.BOOL
+
+_psapi.EnumProcesses.argtypes = [
+    ctypes.POINTER(wintypes.DWORD),
+    wintypes.DWORD,
+    ctypes.POINTER(wintypes.DWORD),
+]
+_psapi.EnumProcesses.restype = wintypes.BOOL
+
+_psapi.EmptyWorkingSet.argtypes = [wintypes.HANDLE]
+_psapi.EmptyWorkingSet.restype = wintypes.BOOL
+
+
 class MemoryManager:
     def __init__(self):
         self.last_purge_time = 0
@@ -40,7 +64,7 @@ class MemoryManager:
         """
         stat = MEMORYSTATUSEX()
         stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+        if _kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
             total_gb = stat.ullTotalPhys / (1024 ** 3)
             avail_gb = stat.ullAvailPhys / (1024 ** 3)
             used_gb = total_gb - avail_gb
@@ -59,35 +83,36 @@ class MemoryManager:
         Windows safely pushes idle pages to standby cache without closing apps.
         """
         before = self.get_ram_info()
-        
-        # Enumerate all process IDs
+        own_pid = os.getpid()
+
         cb = wintypes.DWORD(4096 * ctypes.sizeof(wintypes.DWORD))
         pids = (wintypes.DWORD * 4096)()
         bytes_returned = wintypes.DWORD()
-        
+
         trimmed_count = 0
-        if ctypes.windll.psapi.EnumProcesses(ctypes.byref(pids), cb, ctypes.byref(bytes_returned)):
+        if _psapi.EnumProcesses(pids, cb, ctypes.byref(bytes_returned)):
             num_procs = bytes_returned.value // ctypes.sizeof(wintypes.DWORD)
             for i in range(num_procs):
                 pid = pids[i]
-                if pid <= 4:  # Skip System Idle Process & System
+                if pid <= 4 or pid == own_pid:
                     continue
-                h_proc = ctypes.windll.kernel32.OpenProcess(
+                h_proc = _kernel32.OpenProcess(
                     PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA,
                     False,
                     pid
                 )
                 if h_proc:
-                    if ctypes.windll.psapi.EmptyWorkingSet(h_proc):
-                        trimmed_count += 1
-                    ctypes.windll.kernel32.CloseHandle(h_proc)
+                    try:
+                        if _psapi.EmptyWorkingSet(h_proc):
+                            trimmed_count += 1
+                    finally:
+                        _kernel32.CloseHandle(h_proc)
 
         # Allow Windows memory manager a moment to update counters
         time.sleep(0.15)
         after = self.get_ram_info()
-        
+
         freed_mb = (after["avail_gb"] - before["avail_gb"]) * 1024
-        # Even if freed_mb is reported as small due to instant reallocation, trimmed_count shows actual trimmed processes
         if freed_mb < 0:
             freed_mb = 0.0
 
@@ -103,11 +128,11 @@ class MemoryManager:
         """Check if RAM exceeds threshold and cooldown has passed."""
         if not self.auto_purge_enabled:
             return False
-            
+
         now = time.time()
         if now - self.last_purge_time < self.cooldown_seconds:
             return False
-            
+
         ram = self.get_ram_info()
         if ram["load_percent"] >= self.auto_purge_threshold:
             self.safe_purge_ram()

@@ -1,5 +1,5 @@
 """
-Script Auto-Publish ke GitHub (aizz-SolDev/aeroboost)
+Script Auto-Publish ke GitHub (asdofficial/aeroboost)
 Otomatis membuat repo jika belum ada, upload VERSION.txt + README.md ke branch main,
 serta membuat GitHub Release dan mengunggah AeroBoost.exe.
 Token dibaca dari github_token.txt lokal (TIDAK ikut ter-bundle ke .exe).
@@ -9,27 +9,28 @@ import os
 import sys
 import requests
 
-OWNER = "aizz-SolDev"
+OWNER = "asdofficial"
 REPO_NAME = "aeroboost"
 REPO = f"{OWNER}/{REPO_NAME}"
 BRANCH = "main"
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 TOKEN_FILE = os.path.join(BASE_DIR, "github_token.txt")
-FALLBACK_TOKEN_FILE = r"C:\Users\diori\Downloads\ios-remote-desk\github_token.txt"
 VERSION_FILE = os.path.join(BASE_DIR, "VERSION.txt")
 README_FILE = os.path.join(BASE_DIR, "README.md")
 EXE_FILE = os.path.join(BASE_DIR, "dist", "AeroBoost.exe")
 
 
 def get_token():
-    for path in (TOKEN_FILE, FALLBACK_TOKEN_FILE):
-        if os.path.exists(path):
-            with open(path, "r", encoding="utf-8") as f:
-                tok = f.read().strip()
-            if tok:
-                return tok
-    print("Error: github_token.txt tidak ditemukan.")
+    env_tok = os.environ.get("GITHUB_TOKEN", "").strip()
+    if env_tok:
+        return env_tok
+    if os.path.exists(TOKEN_FILE):
+        with open(TOKEN_FILE, "r", encoding="utf-8") as f:
+            tok = f.read().strip()
+        if tok:
+            return tok
+    print("Error: GITHUB_TOKEN env var atau github_token.txt lokal tidak ditemukan.")
     sys.exit(1)
 
 

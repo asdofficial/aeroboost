@@ -1,9 +1,12 @@
 """
 AeroBoost - Portable Game & System Optimizer
-Config and Theme Constants
+Config, Themes, and Persistent UI Settings
 """
+import json
 import os
 import sys
+import tempfile
+
 
 def get_version_info():
     """Read version & build timestamp from VERSION.txt (supports PyInstaller _MEIPASS)."""
@@ -26,77 +29,152 @@ def get_version_info():
                 return ver, ts
             except Exception:
                 pass
-    return "1.0.1", "25 Nov 2026"
+    return "2.0.0", "06 Dec 2026"
 
 
 APP_NAME = "AeroBoost"
 APP_VERSION, APP_UPDATE_TIME = get_version_info()
-APP_SUBTITLE = "Safe Gaming Optimizer & Ultra-Light System HUD"
+APP_SUBTITLE = "Non-Destructive Game Optimizer & ETW Telemetry"
 
 # GitHub Auto-Update Config
-GITHUB_REPO = "aizz-SolDev/aeroboost"
+GITHUB_REPO = "asdofficial/aeroboost"
 REMOTE_VERSION_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/VERSION.txt"
 DIRECT_UPDATE_URL = f"https://github.com/{GITHUB_REPO}/releases/latest/download/AeroBoost.exe"
 
-# Theme Colors (Futuristic Cyber/Dark Gamer Palette)
-THEME = {
-    "bg_main": "#0b0e14",         # Deep midnight obsidian
-    "bg_card": "#131822",         # Slate card background
-    "bg_card_hover": "#1a2230",   # Slightly lighter hover
-    "bg_card_active": "#1f293b",  # Active element
-    "border": "#232e3d",          # Subtle border
-    "border_highlight": "#00f0ff",# Neon cyan border
-    
-    # Accent colors
-    "cyan": "#00f0ff",            # Primary accent
-    "purple": "#8b5cf6",          # Secondary accent
-    "green": "#10b981",           # Success / Active state
-    "yellow": "#f59e0b",          # Warning / Pending state
-    "red": "#f43f5e",             # Danger / High load
-    
-    # Text colors
-    "text_primary": "#ffffff",    # Crisp white
-    "text_secondary": "#94a3b8",  # Muted slate gray
-    "text_muted": "#64748b",      # Subtle text
-    "text_accent": "#38bdf8",     # Sky blue
+# 3 High-Craft Themes: Minimal (Default), Performance, Dashboard
+THEMES = {
+    "minimalist": {
+        "label": "Minimal",
+        "bg_main": "#111214",
+        "bg_sidebar": "#0E0F12",
+        "bg_card": "#17181C",
+        "bg_elevated": "#1E2026",
+        "border": "#26282F",
+        "accent": "#10B981",
+        "accent_soft": "#132A23",
+        "warn": "#F59E0B",
+        "danger": "#EF4444",
+        "info": "#38BDF8",
+        "text_primary": "#F4F4F5",
+        "text_secondary": "#A1A1AA",
+        "text_muted": "#71717A",
+    },
+    "telemetry": {
+        "label": "Performance",
+        "bg_main": "#0D0F12",
+        "bg_sidebar": "#0A0C0F",
+        "bg_card": "#14171D",
+        "bg_elevated": "#1B1F28",
+        "border": "#222731",
+        "accent": "#10B981",
+        "accent_soft": "#112922",
+        "warn": "#F59E0B",
+        "danger": "#EF4444",
+        "info": "#38BDF8",
+        "text_primary": "#F8FAFC",
+        "text_secondary": "#94A3B8",
+        "text_muted": "#64748B",
+    },
+    "bento": {
+        "label": "Dashboard",
+        "bg_main": "#09090B",
+        "bg_sidebar": "#09090B",
+        "bg_card": "#121215",
+        "bg_elevated": "#1A1A1F",
+        "border": "#27272A",
+        "accent": "#10B981",
+        "accent_soft": "#102820",
+        "warn": "#F59E0B",
+        "danger": "#EF4444",
+        "info": "#38BDF8",
+        "text_primary": "#FFFFFF",
+        "text_secondary": "#A1A1AA",
+        "text_muted": "#71717A",
+    },
 }
 
-# Fonts
+THEME = THEMES["minimalist"]
+
 FONTS = {
-    "title": ("Segoe UI", 16, "bold"),
+    "title": ("Segoe UI", 15, "bold"),
     "subtitle": ("Segoe UI", 9),
     "header": ("Segoe UI", 12, "bold"),
-    "subheader": ("Segoe UI", 10, "bold"),
+    "subheader": ("Segoe UI", 9, "bold"),
     "body": ("Segoe UI", 9),
     "body_bold": ("Segoe UI", 9, "bold"),
     "small": ("Segoe UI", 8),
     "mono": ("Consolas", 9),
     "mono_bold": ("Consolas", 10, "bold"),
-    "metric_value": ("Segoe UI", 18, "bold"),
-    "metric_unit": ("Segoe UI", 9),
+    "metric_value": ("Segoe UI", 20, "bold"),
 }
 
-# User Data & Backup Directory (Portable design with graceful fallback)
+
 def get_storage_dir():
-    # 1. Try local data folder in executable's directory (true portable mode)
-    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    """Portable storage dir next to executable/project, with AppData & temp fallbacks."""
+    if getattr(sys, "frozen", False):
+        base_dir = os.path.dirname(os.path.abspath(sys.executable))
+    else:
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     local_data = os.path.join(base_dir, "data")
     try:
         os.makedirs(local_data, exist_ok=True)
+        probe = os.path.join(local_data, ".write_test")
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write("ok")
+        os.remove(probe)
         return local_data
     except Exception:
         pass
 
-    # 2. Try AppData Local
     try:
-        appdata = os.path.join(os.environ.get("LOCALAPPDATA", ""), "AeroBoost")
-        os.makedirs(appdata, exist_ok=True)
-        return appdata
+        local_app = os.environ.get("LOCALAPPDATA", "")
+        if local_app:
+            appdata = os.path.join(local_app, "AeroBoost")
+            os.makedirs(appdata, exist_ok=True)
+            return appdata
     except Exception:
         pass
 
-    # 3. Fallback to temp or current working dir
-    return base_dir
+    return tempfile.gettempdir()
+
 
 DATA_DIR = get_storage_dir()
 STATE_BACKUP_FILE = os.path.join(DATA_DIR, "system_restore_vault.json")
+UI_SETTINGS_FILE = os.path.join(DATA_DIR, "ui_settings.json")
+
+
+HUD_POSITIONS = ("top-center", "top-left", "top-right", "bottom-left", "bottom-right")
+
+
+def load_ui_settings() -> dict:
+    """Load persisted UI settings (active theme & HUD position)."""
+    default = {"theme": "minimalist", "hud_position": "top-center"}
+    if not os.path.exists(UI_SETTINGS_FILE):
+        return default
+    try:
+        with open(UI_SETTINGS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return {
+                "theme": data["theme"] if data.get("theme") in THEMES else "minimalist",
+                "hud_position": data["hud_position"] if data.get("hud_position") in HUD_POSITIONS else "top-center",
+            }
+    except Exception:
+        pass
+    return default
+
+
+def save_ui_settings(data: dict):
+    """Persist UI settings safely."""
+    try:
+        current = load_ui_settings()
+        theme = data.get("theme", current["theme"])
+        hud_pos = data.get("hud_position", current["hud_position"])
+        payload = {
+            "theme": theme if theme in THEMES else "minimalist",
+            "hud_position": hud_pos if hud_pos in HUD_POSITIONS else "top-center",
+        }
+        with open(UI_SETTINGS_FILE, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+    except Exception:
+        pass

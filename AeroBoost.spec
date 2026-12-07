@@ -2,11 +2,11 @@
 
 
 a = Analysis(
-    ['C:/Users/diori/.gemini/antigravity/scratch/AeroBoost/main.py'],
+    ['C:/Users/diori/Downloads/Coding/AeroBoost/aeroboost/main.py'],
     pathex=[],
     binaries=[],
-    datas=[('C:/Users/diori/.gemini/antigravity/scratch/AeroBoost/VERSION.txt', '.')],
-    hiddenimports=['ctypes', 'ctypes.wintypes', 'winreg', 'socket', 'threading', 'subprocess', 'urllib.request', 'tkinter', 'tkinter.ttk', 'tkinter.messagebox'],
+    datas=[('C:/Users/diori/Downloads/Coding/AeroBoost/aeroboost/VERSION.txt', '.'), ('C:/Users/diori/Downloads/Coding/AeroBoost/aeroboost/src/web', 'src/web')],
+    hiddenimports=['ctypes', 'ctypes.wintypes', 'winreg', 'socket', 'threading', 'subprocess', 'urllib.request', 'webview', 'src.web_ui', 'src.fps_engine', 'tkinter', 'tkinter.ttk', 'tkinter.messagebox'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -35,5 +35,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['C:/Users/diori/.gemini/antigravity/scratch/AeroBoost/assets/icon.ico'],
+    icon=['C:/Users/diori/Downloads/Coding/AeroBoost/aeroboost/assets/icon.ico'],
 )

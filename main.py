@@ -1,14 +1,10 @@
 """
 AeroBoost - Portable Game & System Optimizer
-Entry point
+Entry point (Edge WebView2 primary UI with tkinter fallback)
 """
 import ctypes
-import os
 import signal
 import sys
-import tkinter as tk
-
-from src.ui_main import AeroBoostApp
 
 
 def set_high_dpi():
@@ -24,10 +20,19 @@ def set_high_dpi():
 
 def main():
     set_high_dpi()
+    try:
+        from src.web_ui import launch_webview_app
+        launch_webview_app()
+        return
+    except Exception:
+        pass
+
+    import tkinter as tk
+    from src.ui_main import AeroBoostApp
+
     root = tk.Tk()
     app = AeroBoostApp(root)
-    
-    # Handle console signals if run via CLI
+
     def signal_handler(sig, frame):
         app.on_close()
         sys.exit(0)
