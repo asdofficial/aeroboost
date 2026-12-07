@@ -24,12 +24,17 @@ from src.core_optimizer import (
     _is_allowed_registry_target,
     parse_power_schemes_output,
 )
-from src.fps_engine import FPSEngine, compute_fps_metrics, compute_rtss_fps_from_entry
+from src.fps_engine import (
+    FPSEngine,
+    compute_fps_metrics,
+    compute_rtss_fps_from_entry,
+    select_target_fps_pid,
+)
 from src.hardware_monitor import HardwareMonitor
 from src.memory_manager import MemoryManager
 from src.ui_main import AeroBoostApp, _is_https_url, _validate_pe_binary, _parse_version_tuple
 from src.updater import verify_sha256, is_exe_dir_writable
-from src.web_ui import AeroBoostBridge, get_web_dir
+from src.web_ui import AeroBoostBridge, get_web_dir, is_allowed_external_url
 
 
 def get_active_power_guid() -> str:
@@ -240,6 +245,46 @@ class TestCoreAndHardware(unittest.TestCase):
         eng_real.start()
         self.assertIn(eng_real.etw_state, ("ACTIVE", "NEED_ADMIN", "ERROR"))
         eng_real.stop()
+
+    def test_fps_ignores_chrome_and_sticks_to_game(self):
+        """Chrome 165Hz frames must be ignored and eFootball 90Hz must stay sticky-locked."""
+        qpc_freq = 10_000_000
+        now_qpc = 100_000_000_000
+        # Chrome emits newer 165Hz frames, eFootball emits 90Hz frames slightly earlier
+        ts_chrome = [now_qpc - int(i * qpc_freq / 165) for i in range(60, -1, -1)]
+        ts_game = [now_qpc - int(0.2 * qpc_freq) - int(i * qpc_freq / 90) for i in range(45, -1, -1)]
+        candidates = {101: ts_chrome, 202: ts_game}
+        pid_names = {101: "chrome.exe", 202: "eFootball.exe"}
+
+        # Even if Chrome is foreground, Chrome is filtered out and eFootball is picked
+        ordered = select_target_fps_pid(candidates, pid_names, fg_pid=101, locked_pid=None, now_qpc=now_qpc, qpc_freq=qpc_freq)
+        self.assertEqual(ordered, [202])
+
+        # If another non-ignored process (303) also appears while foreground is AeroBoost/Chrome,
+        # sticky locked_pid=202 stays first
+        ts_other = [now_qpc - int(i * qpc_freq / 60) for i in range(30, -1, -1)]
+        candidates[303] = ts_other
+        pid_names[303] = "blender.exe"
+        ordered_sticky = select_target_fps_pid(candidates, pid_names, fg_pid=101, locked_pid=202, now_qpc=now_qpc, qpc_freq=qpc_freq)
+        self.assertEqual(ordered_sticky[0], 202)
+
+    def test_open_external_url_allowlist_and_help_tab(self):
+        """Ensure open_external_url only allows official GitHub URLs and Help tab exists in UI."""
+        self.assertTrue(is_allowed_external_url("https://github.com/asdofficial/aeroboost"))
+        self.assertTrue(is_allowed_external_url("https://github.com/asdofficial/aeroboost/releases"))
+        self.assertTrue(is_allowed_external_url("https://github.com/asdofficial/aeroboost/issues"))
+        self.assertFalse(is_allowed_external_url("http://github.com/asdofficial/aeroboost"))
+        self.assertFalse(is_allowed_external_url("file:///C:/Windows/System32/calc.exe"))
+        self.assertFalse(is_allowed_external_url("javascript:alert(1)"))
+        self.assertFalse(is_allowed_external_url("https://evil.com/aeroboost"))
+        self.assertFalse(is_allowed_external_url("https://github.com/asdofficial/aeroboost-fake"))
+
+        index_path = os.path.join(get_web_dir(), "index.html")
+        with open(index_path, "r", encoding="utf-8") as f:
+            html = f.read()
+        self.assertIn('data-nav="Help"', html)
+        self.assertIn('id="tab-Help"', html)
+        self.assertIn("open_external_url", html)
 
 
 class TestLiveTrialRun(unittest.TestCase):

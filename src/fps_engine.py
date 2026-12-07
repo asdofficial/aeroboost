@@ -53,7 +53,43 @@ IGNORED_PROCESS_NAMES = {
     "taskmgr.exe",
     "system",
     "idle",
+    # Browsers & WebViews (prevent 165Hz compositor/browser FPS flip-flopping)
+    "chrome.exe",
+    "msedge.exe",
+    "msedgewebview2.exe",
+    "firefox.exe",
+    "brave.exe",
+    "opera.exe",
+    "vivaldi.exe",
+    "arc.exe",
+    # Chat, media, launchers & overlays
+    "discord.exe",
+    "spotify.exe",
+    "whatsapp.root.exe",
+    "telegram.exe",
+    "steamwebhelper.exe",
+    "epicwebhelper.exe",
+    # Editors, terminals, recording & GPU/audio helpers
+    "code.exe",
+    "antigravity.exe",
+    "windowsterminal.exe",
+    "openconsole.exe",
+    "obs64.exe",
+    "radeonsoftware.exe",
+    "nvcontainer.exe",
+    "nvidia share.exe",
+    "nvidia overlay.exe",
+    "nahimic3.exe",
+    "rtss.exe",
+    "electron.exe",
 }
+
+try:
+    from src.core_optimizer import POPULAR_GAMES as _POPULAR_GAMES
+except ImportError:
+    _POPULAR_GAMES = set()
+
+KNOWN_GAME_EXES = {g.lower() for g in _POPULAR_GAMES}
 
 
 # ---------------------------------------------------------------------------
@@ -384,6 +420,61 @@ def compute_rtss_fps_from_entry(dw_time0: int, dw_time1: int, dw_frames: int, dw
     return None
 
 
+def select_target_fps_pid(
+    candidates: dict,
+    pid_names: dict,
+    fg_pid: int,
+    locked_pid,
+    now_qpc: int,
+    qpc_freq: int,
+    ignored_names=IGNORED_PROCESS_NAMES,
+    known_games=KNOWN_GAME_EXES,
+    lock_ttl_sec: float = 2.5,
+) -> list:
+    """
+    Order candidate PIDs for FPS reporting:
+    1. Exclude ignored non-game processes (browsers, WebViews, overlays, system shells).
+    2. Prefer active foreground PID if it emitted recent frames.
+    3. Otherwise keep sticky locked_pid if still emitting frames within lock_ttl_sec.
+    4. Otherwise prefer known game executables, then remaining active processes by frame activity.
+    """
+    valid = {
+        pid: ts for pid, ts in candidates.items()
+        if ts and pid_names.get(pid, "").lower() not in ignored_names
+    }
+    if not valid:
+        return []
+
+    ttl_cutoff = now_qpc - int(lock_ttl_sec * max(1, qpc_freq))
+    ordered = []
+    seen = set()
+
+    if fg_pid in valid and valid[fg_pid][-1] >= ttl_cutoff:
+        ordered.append(fg_pid)
+        seen.add(fg_pid)
+
+    if locked_pid in valid and locked_pid not in seen and valid[locked_pid][-1] >= ttl_cutoff:
+        ordered.append(locked_pid)
+        seen.add(locked_pid)
+
+    remaining = [p for p in valid if p not in seen]
+    known_rem = sorted(
+        (p for p in remaining if pid_names.get(p, "").lower() in known_games),
+        key=lambda p: valid[p][-1],
+        reverse=True,
+    )
+    ordered.extend(known_rem)
+    seen.update(known_rem)
+
+    other_rem = sorted(
+        (p for p in remaining if p not in seen),
+        key=lambda p: (sum(1 for t in valid[p] if t >= ttl_cutoff), valid[p][-1]),
+        reverse=True,
+    )
+    ordered.extend(other_rem)
+    return ordered
+
+
 def _build_session_properties() -> EVENT_TRACE_PROPERTIES:
     props = EVENT_TRACE_PROPERTIES()
     props.Wnode.BufferSize = ctypes.sizeof(EVENT_TRACE_PROPERTIES)
@@ -413,6 +504,7 @@ class FPSEngine:
         self._dxgkrnl_frames = {}  # pid -> deque[qpc]
         self._pid_names = {}       # pid -> exe basename
         self._own_pid = os.getpid()
+        self._locked_pid = None
 
         freq = ctypes.c_int64()
         _kernel32.QueryPerformanceFrequency(ctypes.byref(freq))
@@ -635,27 +727,20 @@ class FPSEngine:
                 candidates[pid] = ts_list
 
         if not candidates:
+            self._locked_pid = None
             return None
 
         fg_pid = self._get_foreground_pid()
-        ordered_pids = []
-        if fg_pid in candidates:
-            ordered_pids.append(fg_pid)
-
-        # Sort remaining by most recent timestamp
-        rest = sorted(
-            (p for p in candidates if p != fg_pid),
-            key=lambda p: candidates[p][-1],
-            reverse=True,
+        pid_names = {pid: self._get_exe_name(pid) for pid in candidates}
+        ordered_pids = select_target_fps_pid(
+            candidates, pid_names, fg_pid, self._locked_pid, now_qpc, self.qpc_freq
         )
-        ordered_pids.extend(rest)
 
         for pid in ordered_pids:
-            exe = self._get_exe_name(pid)
-            if exe.lower() in IGNORED_PROCESS_NAMES:
-                continue
+            exe = pid_names[pid]
             metrics = compute_fps_metrics(candidates[pid], self.qpc_freq, now_qpc)
             if metrics:
+                self._locked_pid = pid
                 fps, ft_ms, fps_1pct = metrics
                 return {
                     "fps": fps,
@@ -663,6 +748,7 @@ class FPSEngine:
                     "fps_1pct_low": fps_1pct,
                     "process_name": exe,
                 }
+        self._locked_pid = None
         return None
 
     def query_rtss_fps(self):
@@ -706,6 +792,8 @@ class FPSEngine:
                 if res:
                     fps, ft_ms = res
                     exe = self._get_exe_name(pid)
+                    if exe.lower() in IGNORED_PROCESS_NAMES:
+                        continue
                     item = {"fps": fps, "frametime_ms": ft_ms, "process_name": exe}
                     if pid == fg_pid:
                         return item

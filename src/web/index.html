@@ -271,7 +271,7 @@
         <path d="M12 2.5L3 20.5H7.2L12 10.6L16.8 20.5H21L12 2.5Z" fill="url(#aeroLogoGrad)"/>
         <path d="M12 12.2L8.7 18.8H11.3L12 17.2L12.7 18.8H15.3L12 12.2Z" fill="#10B981"/>
       </svg>
-      <span id="titlebar-label">AeroBoost v2.2.3</span>
+      <span id="titlebar-label">AeroBoost v2.3.1</span>
     </div>
     <div class="win-btns">
       <button class="win-btn" onclick="apiCall('minimize_window')" title="Minimize">&#8211;</button>
@@ -296,6 +296,7 @@
           <button class="nav-item" data-nav="Telemetry" onclick="switchNav('Telemetry')">Telemetry</button>
           <button class="nav-item" data-nav="Power Plan" onclick="switchNav('Power Plan')">Power Plan</button>
           <button class="nav-item" data-nav="Audit Log" onclick="switchNav('Audit Log')">Audit Log</button>
+          <button class="nav-item" data-nav="Help" onclick="switchNav('Help')">Help</button>
         </div>
       </div>
       <div class="sb-footer">
@@ -307,7 +308,7 @@
         </select>
         <button class="btn admin-elevate-btn" style="display:none;width:100%;" onclick="apiCall('restart_as_admin')" title="Required to read live in-game FPS">Run As Admin</button>
         <button class="btn upd-btn" style="width:100%;" onclick="onCheckUpdate()">Check Update</button>
-        <div class="sb-meta" id="min-ver-meta">v2.2.0 • Standard</div>
+        <div class="sb-meta" id="min-ver-meta">v2.3.1 • Standard</div>
       </div>
     </aside>
 
@@ -425,6 +426,64 @@
           <div class="list-box mono" id="min-audit-log"></div>
         </div>
       </section>
+
+      <!-- Tab: Help -->
+      <section id="tab-Help" class="min-tab" style="overflow-y:auto;padding-right:4px;">
+        <div class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <div style="font-weight:600;font-size:14px;">Official Links &amp; Support</div>
+              <div class="lbl" style="margin-top:2px;">Open AeroBoost resources in your default browser</div>
+            </div>
+            <span class="pill ok">Open Source</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;">
+            <button class="btn" style="text-align:left;padding:12px 14px;" onclick="openExternal('https://github.com/asdofficial/aeroboost')">
+              <div style="font-weight:600;font-size:13px;">GitHub Repository</div>
+              <div class="lbl" style="margin-top:2px;">Source code, README, and star the project</div>
+            </button>
+            <button class="btn" style="text-align:left;padding:12px 14px;" onclick="openExternal('https://github.com/asdofficial/aeroboost/releases')">
+              <div style="font-weight:600;font-size:13px;">Latest Releases</div>
+              <div class="lbl" style="margin-top:2px;">Download portable builds &amp; release notes</div>
+            </button>
+            <button class="btn" style="text-align:left;padding:12px 14px;" onclick="openExternal('https://github.com/asdofficial/aeroboost/blob/main/docs/DOCUMENTATION.md')">
+              <div style="font-weight:600;font-size:13px;">Full Documentation</div>
+              <div class="lbl" style="margin-top:2px;">Architecture, ETW FPS guide, and safety vault</div>
+            </button>
+            <button class="btn" style="text-align:left;padding:12px 14px;" onclick="openExternal('https://github.com/asdofficial/aeroboost/issues')">
+              <div style="font-weight:600;font-size:13px;">Report a Bug / Issue</div>
+              <div class="lbl" style="margin-top:2px;">Request features or report game detection issues</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="card" style="padding:18px;display:flex;flex-direction:column;gap:10px;">
+          <div style="font-weight:600;font-size:14px;">Quick Guide &amp; FAQ</div>
+          <div style="display:flex;flex-direction:column;gap:10px;font-size:12px;line-height:1.55;color:var(--text-secondary);">
+            <div>
+              <div style="color:var(--text-primary);font-weight:600;">1. Live FPS shows "Run as Admin"</div>
+              <div>AeroBoost reads native Windows ETW kernel events without injecting DLLs into games (100% anti-cheat safe). Click <span class="mono" style="color:var(--text-primary);">Run As Admin</span> to unlock live FPS, or run RivaTuner (RTSS) in the background.</div>
+            </div>
+            <div>
+              <div style="color:var(--text-primary);font-weight:600;">2. Smart Game FPS Lock</div>
+              <div>Browsers, chat apps, and overlays (such as Chrome, Discord, and Edge WebView2) are filtered out automatically, and AeroBoost stays locked onto your active game even if you click another monitor.</div>
+            </div>
+            <div>
+              <div style="color:var(--text-primary);font-weight:600;">3. Mini HUD not visible over a game</div>
+              <div>Windows Exclusive Fullscreen hides desktop overlays. Set your game display mode to <span class="mono" style="color:var(--text-primary);">Borderless Windowed</span> so the Always-On-Top Mini HUD stays visible.</div>
+            </div>
+            <div>
+              <div style="color:var(--text-primary);font-weight:600;">4. Safe &amp; Auto-Restore Guarantee</div>
+              <div>Before applying Gaming Boost, AeroBoost saves your original Windows power plan, registry keys, and process priorities to <span class="mono" style="color:var(--text-primary);">data/system_restore_vault.json</span> and restores them automatically when you disable Boost or close the app.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="padding:12px 16px;display:flex;justify-content:space-between;align-items:center;">
+          <span class="lbl mono">AeroBoost v2.3.1 • MIT License</span>
+          <span class="lbl mono">github.com/asdofficial/aeroboost</span>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -447,6 +506,7 @@
         </select>
         <button class="btn admin-elevate-btn" style="display:none;" onclick="apiCall('restart_as_admin')">Run As Admin</button>
         <button class="btn upd-btn" onclick="onCheckUpdate()">Check Update</button>
+        <button class="btn" onclick="openHelpTab()" title="Links, Guide &amp; FAQ">Help</button>
         <button class="btn primary boost-toggle-btn" onclick="onToggleBoost()">Enable Boost</button>
       </div>
     </div>
@@ -540,7 +600,7 @@
           <path d="M12 12.2L8.7 18.8H11.3L12 17.2L12.7 18.8H15.3L12 12.2Z" fill="#10B981"/>
         </svg>
         <span style="font-size:17px;font-weight:700;">AeroBoost</span>
-        <span class="pill" id="ben-ver-pill">v2.2.3</span>
+        <span class="pill" id="ben-ver-pill">v2.3.1</span>
       </div>
       <div style="display:flex;gap:8px;align-items:center;">
         <select class="clean-select theme-select" onchange="onThemeChange(this.value)">
@@ -550,6 +610,7 @@
         </select>
         <button class="btn admin-elevate-btn" style="display:none;" onclick="apiCall('restart_as_admin')">Run As Admin</button>
         <button class="btn upd-btn" onclick="onCheckUpdate()">Check Update</button>
+        <button class="btn" onclick="openHelpTab()" title="Links, Guide &amp; FAQ">Help</button>
       </div>
     </div>
 
@@ -652,6 +713,16 @@
       t.classList.toggle("active", t.id === "tab-" + tab);
     });
     apiCall("set_process_scan_enabled", tab === "Telemetry");
+  }
+
+  async function openExternal(url) {
+    const ok = await apiCall("open_external_url", url);
+    showToast(ok ? "Opening in browser..." : "Blocked unsupported URL.");
+  }
+
+  async function openHelpTab() {
+    await onThemeChange("minimalist");
+    switchNav("Help");
   }
 
   async function onThemeChange(themeKey) {

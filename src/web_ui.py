@@ -8,6 +8,7 @@ import os
 import sys
 import threading
 import time
+import webbrowser
 import webview
 
 from src.config import (
@@ -17,7 +18,19 @@ from src.config import (
 from src.core_optimizer import OptimizerEngine, is_admin, get_available_power_schemes
 from src.hardware_monitor import HardwareMonitor
 from src.overlay_window import get_system_monitors
-from src.updater import check_for_update, download_and_apply_update, request_admin_elevation
+from src.updater import check_for_update, download_and_apply_update, request_admin_elevation, is_https_url
+
+ALLOWED_EXTERNAL_URL_PREFIX = "https://github.com/asdofficial/aeroboost"
+
+
+def is_allowed_external_url(url: str) -> bool:
+    """Only allow HTTPS links pointing to the official AeroBoost GitHub repository."""
+    if not isinstance(url, str):
+        return False
+    clean = url.strip()
+    if not is_https_url(clean):
+        return False
+    return clean == ALLOWED_EXTERNAL_URL_PREFIX or clean.startswith(ALLOWED_EXTERNAL_URL_PREFIX + "/")
 
 HWND_TOPMOST = ctypes.c_void_p(-1)
 SWP_NOSIZE = 0x0001
@@ -448,6 +461,19 @@ class AeroBoostBridge:
     def _on_hud_closed(self):
         self._hud_win = None
         self.hud_visible = False
+
+    def open_external_url(self, url: str) -> bool:
+        """Open a validated official GitHub URL in the system default browser."""
+        if not is_allowed_external_url(url):
+            self._append_log("[SEC] Blocked external URL outside official GitHub repo.")
+            return False
+        try:
+            webbrowser.open(url.strip())
+            self._append_log(f"[INFO] Opened link: {url.strip()}")
+            return True
+        except Exception as e:
+            self._append_log(f"[WARN] Could not open browser: {e}")
+            return False
 
     def restart_as_admin(self):
         if self.admin_mode:

@@ -2,6 +2,14 @@
 
 All notable changes to **AeroBoost** are documented in this file.
 
+## [2.3.1] - 2026-12-07
+### Fixed
+- Eliminated FPS sensor flip-flopping between background browsers/overlays (such as `chrome.exe`, `msedge.exe`, `discord.exe`, `msedgewebview2.exe`) and active games (`eFootball.exe`, etc.) via expanded `IGNORED_PROCESS_NAMES` filtering and a Sticky Game PID Lock (`2.5s` TTL).
+
+### Added
+- Added a **Help** tab in the Minimal sidebar (and quick `Help` buttons in **Performance** and **Dashboard** headers) with validated external links to GitHub Repository, Releases, Documentation, Bug Reports, and a concise Quick Guide / FAQ.
+- Added `open_external_url()` in `src/web_ui.py` with a strict `https://github.com/asdofficial/aeroboost` allowlist.
+
 ## [2.3.0] - 2026-12-07
 ### Security & Architecture
 - Eliminated DOM XSS vectors in `src/web/index.html` by replacing raw `innerHTML` interpolation with safe `textContent` DOM nodes.
