@@ -26,37 +26,11 @@ from src.config import (
 from src.core_optimizer import OptimizerEngine, is_admin, get_available_power_schemes
 from src.hardware_monitor import HardwareMonitor
 from src.overlay_window import MiniGameOverlay
-
-
-def _parse_version_tuple(ver_str: str) -> tuple:
-    """Safely extract numeric version components."""
-    nums = [int(x) for x in re.findall(r"\d+", ver_str or "")]
-    return tuple(nums) if nums else (0,)
-
-
-def _is_https_url(url: str) -> bool:
-    """Enforce HTTPS scheme for all remote update endpoints."""
-    try:
-        parsed = urllib.parse.urlparse(url)
-        return parsed.scheme.lower() == "https" and bool(parsed.netloc)
-    except Exception:
-        return False
-
-
-def _validate_pe_binary(file_path: str, expected_len: int = 0) -> tuple:
-    """Verify downloaded update is a valid Windows PE executable of reasonable size."""
-    if not os.path.exists(file_path):
-        return False, "Downloaded file is missing."
-    size = os.path.getsize(file_path)
-    if size < 1_000_000:
-        return False, f"Downloaded file too small ({size} bytes)."
-    if expected_len > 0 and size != expected_len:
-        return False, f"Size mismatch ({size} != {expected_len})."
-    with open(file_path, "rb") as f:
-        header = f.read(2)
-    if header != b"MZ":
-        return False, "Downloaded file is not a valid Windows PE executable (missing MZ header)."
-    return True, "OK"
+from src.updater import (
+    parse_version_tuple as _parse_version_tuple,
+    is_https_url as _is_https_url,
+    validate_pe_binary as _validate_pe_binary,
+)
 
 
 def apply_dark_titlebar(root: tk.Tk):

@@ -687,7 +687,7 @@ class FPSEngine:
             app_arr_offset = ctypes.c_uint32.from_address(pBuf + 12).value
             app_arr_size = ctypes.c_uint32.from_address(pBuf + 16).value
 
-            if app_arr_offset < 32 or app_entry_size < 284 or app_arr_size == 0 or app_arr_size > 256:
+            if not (32 <= app_arr_offset <= 65536) or not (284 <= app_entry_size <= 4096) or app_arr_size == 0 or app_arr_size > 256:
                 return None
 
             fg_pid = self._get_foreground_pid()

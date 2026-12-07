@@ -2,6 +2,18 @@
 
 All notable changes to **AeroBoost** are documented in this file.
 
+## [2.3.0] - 2026-12-07
+### Security & Architecture
+- Eliminated DOM XSS vectors in `src/web/index.html` by replacing raw `innerHTML` interpolation with safe `textContent` DOM nodes.
+- Extracted shared `src/updater.py` with mandatory SHA-256 manifest verification and read-only folder permission checks before downloading updates.
+- Added fallback traceback logging (`data/startup_error.log`) in `main.py` and strict upper bounds on RTSS Shared Memory pointers in `src/fps_engine.py`.
+
+### Performance & Optimization
+- Replaced periodic `nvidia-smi.exe` subprocess spawning with direct in-memory `nvml.dll` `ctypes` telemetry (<0.1 ms, zero micro-stutter).
+- Decoupled network ping into its own thread and gated 2048-PID process scanning to run only while the `Telemetry` tab is active.
+- Added continuous foreground game detection, exact original priority preservation (`GetPriorityClass`), active-IP TCP adapter filtering, Windows 11 `ProcessPowerThrottling` timer protection, and an **Auto-Free RAM (85%)** toggle (excluding active game PIDs).
+- Added Win32 `WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` + periodic `HWND_TOPMOST` re-assertion to the WebView2 Mini HUD.
+
 ## [2.2.3] - 2026-12-07
 ### Changed
 - Replaced lightning icon with the new geometric delta-wing "A" AeroBoost emblem in the Title Bar, in-app headers, and Windows `.exe` icon (`assets/icon.ico`).

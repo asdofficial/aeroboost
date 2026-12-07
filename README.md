@@ -61,9 +61,9 @@ Switch anytime from the **Appearance** menu without restarting:
 3. Click **Run As Admin** *(optional, recommended)* to enable Live In-Game FPS and network latency tuning.
 4. Select your target **Power Plan**, click **Enable Boost**, and toggle **Mini HUD** if you want the in-game overlay *(use Borderless Windowed mode in games)*.
 
-**Verification (`v2.2.3`):**
-* **File:** `AeroBoost.exe` (`18,777,246` bytes / ~17.91 MB)
-* **SHA-256:** `57fd6aa6a82843f9c7aeea8bd82102a25f45cdc0ec44b62692ae933e7a496316`
+**Verification (`v2.3.0`):**
+* **File:** `AeroBoost.exe` (`18,787,750` bytes / ~17.92 MB)
+* **SHA-256:** `5b0eef35bc9f8b7e1b9d7fe2d409157fb2ebd559b2994913f7083f31e321c6cf`
 
 ---
 

@@ -28,6 +28,7 @@ from src.fps_engine import FPSEngine, compute_fps_metrics, compute_rtss_fps_from
 from src.hardware_monitor import HardwareMonitor
 from src.memory_manager import MemoryManager
 from src.ui_main import AeroBoostApp, _is_https_url, _validate_pe_binary, _parse_version_tuple
+from src.updater import verify_sha256, is_exe_dir_writable
 from src.web_ui import AeroBoostBridge, get_web_dir
 
 
@@ -130,6 +131,14 @@ class TestSecurityAudit(unittest.TestCase):
                 f.write(b"MZ" + b"\x00" * 1_200_000)
             ok3, _ = _validate_pe_binary(valid_mz, expected_len=1_200_002)
             self.assertTrue(ok3)
+
+            import hashlib
+            digest = hashlib.sha256(b"MZ" + b"\x00" * 1_200_000).hexdigest()
+            ok_sha, _ = verify_sha256(valid_mz, digest)
+            self.assertTrue(ok_sha)
+            bad_sha, _ = verify_sha256(valid_mz, "0" * 64)
+            self.assertFalse(bad_sha)
+            self.assertTrue(is_exe_dir_writable(valid_mz))
 
 
 class TestCoreAndHardware(unittest.TestCase):
@@ -302,6 +311,10 @@ class TestLiveTrialRun(unittest.TestCase):
         self.assertIn("aeroLogoGrad", index_html)
         self.assertNotIn("01 Minimalist", index_html)
         self.assertNotIn("05 Bento", index_html)
+        # XSS safety: no raw innerHTML interpolation of process/device names
+        self.assertNotIn("${p.name", index_html)
+        self.assertNotIn("${it.label", index_html)
+        self.assertNotIn("${it.value", index_html)
 
         with open(hud_path, "r", encoding="utf-8") as f:
             hud_html = f.read()
@@ -348,11 +361,19 @@ class TestLiveTrialRun(unittest.TestCase):
 
             bridge.cycle_gpu()
             bridge.cycle_disk()
+            self.assertTrue(bridge.set_auto_purge(True))
+            self.assertTrue(config.load_ui_settings().get("auto_purge"))
+            self.assertFalse(bridge.set_auto_purge(False))
             trim_res = bridge.trim_memory()
             self.assertIn("trimmed_processes", trim_res)
 
+            # Verify direct NVML & boosted_pids dict structure
+            _ = bridge.monitor._read_nvml_stats()
+            self.assertIsInstance(bridge.optimizer.boosted_pids, dict)
+
             res_on = bridge.toggle_boost()
             self.assertTrue(res_on["is_boosted"])
+            bridge.optimizer.check_and_boost_foreground_game()
             res_off = bridge.toggle_boost()
             self.assertFalse(res_off["is_boosted"])
         finally:

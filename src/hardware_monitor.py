@@ -108,6 +108,18 @@ class PDH_FMT_COUNTERVALUE_ITEM_W(ctypes.Structure):
     ]
 
 
+class NVMLUtilization(ctypes.Structure):
+    _fields_ = [("gpu", ctypes.c_uint), ("memory", ctypes.c_uint)]
+
+
+class NVMLMemory(ctypes.Structure):
+    _fields_ = [
+        ("total", ctypes.c_uint64),
+        ("free", ctypes.c_uint64),
+        ("used", ctypes.c_uint64),
+    ]
+
+
 class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
     _fields_ = [
         ('cb', wintypes.DWORD),
@@ -267,12 +279,18 @@ class HardwareMonitor:
         # Cached values
         self.ram_info = {"total_gb": 16.0, "used_gb": 8.0, "avail_gb": 8.0, "load_percent": 50}
         self.ping_ms = -1
-        self._ping_tick = 0
         self._sensor_tick = 0
+        self.collect_top_processes = False
         self.fps_engine = FPSEngine()
         self.fps_info = self.fps_engine.get_fps_info()
         self.actual_game_fps = None
         self.top_processes = []
+
+        # Direct NVML (in-memory GPU telemetry, zero subprocess spawning)
+        self._nvml = None
+        self._nvml_handle = ctypes.c_void_p()
+        self._nvml_ready = False
+        self._init_nvml()
 
         # Initialize PDH Performance Query
         self.pdh = _pdh
@@ -283,6 +301,56 @@ class HardwareMonitor:
         self.hGPUMemCounter = wintypes.HANDLE()
         self.hCpuTempCounter = wintypes.HANDLE()
         self._init_pdh()
+
+    def _init_nvml(self):
+        """Load nvml.dll directly in-memory for <0.1ms NVIDIA telemetry."""
+        if not any(g.get("is_nvidia") for g in self.gpus):
+            return
+        try:
+            nvml = ctypes.CDLL("nvml.dll")
+            nvml.nvmlInit_v2.argtypes = []
+            nvml.nvmlInit_v2.restype = ctypes.c_int
+            nvml.nvmlShutdown.argtypes = []
+            nvml.nvmlShutdown.restype = ctypes.c_int
+            nvml.nvmlDeviceGetHandleByIndex_v2.argtypes = [ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p)]
+            nvml.nvmlDeviceGetHandleByIndex_v2.restype = ctypes.c_int
+            nvml.nvmlDeviceGetUtilizationRates.argtypes = [ctypes.c_void_p, ctypes.POINTER(NVMLUtilization)]
+            nvml.nvmlDeviceGetUtilizationRates.restype = ctypes.c_int
+            nvml.nvmlDeviceGetMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.POINTER(NVMLMemory)]
+            nvml.nvmlDeviceGetMemoryInfo.restype = ctypes.c_int
+            nvml.nvmlDeviceGetTemperature.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_uint)]
+            nvml.nvmlDeviceGetTemperature.restype = ctypes.c_int
+
+            if nvml.nvmlInit_v2() == 0:
+                h = ctypes.c_void_p()
+                if nvml.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(h)) == 0 and h:
+                    self._nvml = nvml
+                    self._nvml_handle = h
+                    self._nvml_ready = True
+        except Exception:
+            self._nvml_ready = False
+
+    def _read_nvml_stats(self):
+        """Read (util_pct, vram_used_mb, vram_total_mb, temp_c) via direct NVML."""
+        if not self._nvml_ready or not self._nvml:
+            return None
+        try:
+            util = NVMLUtilization()
+            mem = NVMLMemory()
+            temp = ctypes.c_uint(0)
+            if self._nvml.nvmlDeviceGetUtilizationRates(self._nvml_handle, ctypes.byref(util)) != 0:
+                return None
+            if self._nvml.nvmlDeviceGetMemoryInfo(self._nvml_handle, ctypes.byref(mem)) != 0:
+                return None
+            self._nvml.nvmlDeviceGetTemperature(self._nvml_handle, 0, ctypes.byref(temp))
+            return (
+                int(util.gpu),
+                int(mem.used // (1024 * 1024)),
+                int(mem.total // (1024 * 1024)),
+                int(temp.value),
+            )
+        except Exception:
+            return None
 
     def _init_cpu_times(self):
         idle, kernel, user = FILETIME(), FILETIME(), FILETIME()
@@ -628,26 +696,29 @@ class HardwareMonitor:
                     pass
 
         nv_stats = None
-        if self._sensor_tick % 2 == 0 and self.nvidia_smi_path and any(g.get("is_nvidia") for g in self.gpus):
-            try:
-                cmd = [
-                    self.nvidia_smi_path,
-                    "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu",
-                    "--format=csv,noheader,nounits"
-                ]
-                out = subprocess.check_output(
-                    cmd,
-                    shell=False,
-                    text=True,
-                    stderr=subprocess.DEVNULL,
-                    timeout=0.8,
-                    creationflags=CREATE_NO_WINDOW,
-                ).strip()
-                parts = [p.strip() for p in out.splitlines()[0].split(",")]
-                if len(parts) >= 4:
-                    nv_stats = (int(parts[0]), int(parts[1]), int(parts[2]), int(parts[3]))
-            except Exception:
-                pass
+        if any(g.get("is_nvidia") for g in self.gpus):
+            if self._nvml_ready:
+                nv_stats = self._read_nvml_stats()
+            elif self._sensor_tick % 2 == 0 and self.nvidia_smi_path:
+                try:
+                    cmd = [
+                        self.nvidia_smi_path,
+                        "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu",
+                        "--format=csv,noheader,nounits"
+                    ]
+                    out = subprocess.check_output(
+                        cmd,
+                        shell=False,
+                        text=True,
+                        stderr=subprocess.DEVNULL,
+                        timeout=0.8,
+                        creationflags=CREATE_NO_WINDOW,
+                    ).strip()
+                    parts = [p.strip() for p in out.splitlines()[0].split(",")]
+                    if len(parts) >= 4:
+                        nv_stats = (int(parts[0]), int(parts[1]), int(parts[2]), int(parts[3]))
+                except Exception:
+                    pass
 
         fps_info = self.fps_engine.get_fps_info()
         fps_val = fps_info.get("fps")
@@ -730,14 +801,11 @@ class HardwareMonitor:
         ram = self.mem_manager.get_ram_info()
         self.update_hardware_sensors()
 
-        if self._ping_tick % 3 == 0:
-            ping = self.measure_ping()
-        else:
-            ping = self.ping_ms
-        self._ping_tick += 1
-
-        if self._sensor_tick % 4 == 0 or not self.top_processes:
-            top = self.query_top_processes(5)
+        if self.collect_top_processes or not self.top_processes:
+            if self._sensor_tick % 3 == 0 or not self.top_processes:
+                top = self.query_top_processes(5)
+            else:
+                top = self.top_processes
         else:
             top = self.top_processes
         self._sensor_tick += 1
@@ -745,7 +813,6 @@ class HardwareMonitor:
         with self.lock:
             self.cpu_usage = cpu
             self.ram_info = ram
-            self.ping_ms = ping
             self.top_processes = top
 
     def start_polling(self, interval=1.0):
@@ -759,12 +826,28 @@ class HardwareMonitor:
                 self.update_metrics()
                 time.sleep(interval)
 
-        th = threading.Thread(target=_worker, daemon=True)
-        th.start()
+        def _ping_worker():
+            while self.running:
+                p = self.measure_ping()
+                with self.lock:
+                    self.ping_ms = p
+                for _ in range(30):
+                    if not self.running:
+                        break
+                    time.sleep(0.1)
+
+        threading.Thread(target=_worker, daemon=True).start()
+        threading.Thread(target=_ping_worker, daemon=True).start()
 
     def stop_polling(self):
         self.running = False
         self.fps_engine.stop()
+        if self._nvml_ready and self._nvml:
+            try:
+                self._nvml.nvmlShutdown()
+            except Exception:
+                pass
+            self._nvml_ready = False
         with self._pdh_lock:
             if self.pdh_available and self.hQuery:
                 try:

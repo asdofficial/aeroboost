@@ -45,11 +45,25 @@ ALLOWED_REG_STATIC = {
 TCP_IFACE_PREFIX = r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces" + "\\"
 ALLOWED_TCP_VALUES = {"TcpAckFrequency", "TCPNoDelay"}
 
+PROCESS_POWER_THROTTLING_CURRENT_VERSION = 1
+PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION = 0x4
+ProcessPowerThrottling = 4
+
+
+class PROCESS_POWER_THROTTLING_STATE(ctypes.Structure):
+    _fields_ = [
+        ("Version", wintypes.ULONG),
+        ("ControlMask", wintypes.ULONG),
+        ("StateMask", wintypes.ULONG),
+    ]
+
+
 # Configure 64-bit Win32 signatures
 _kernel32 = ctypes.windll.kernel32
 _psapi = ctypes.windll.psapi
 _shell32 = ctypes.windll.shell32
 _winmm = ctypes.windll.winmm
+_user32 = ctypes.windll.user32
 
 _shell32.IsUserAnAdmin.argtypes = []
 _shell32.IsUserAnAdmin.restype = wintypes.BOOL
@@ -72,6 +86,17 @@ _kernel32.QueryFullProcessImageNameW.argtypes = [
 _kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
 _kernel32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 _kernel32.SetPriorityClass.restype = wintypes.BOOL
+_kernel32.GetPriorityClass.argtypes = [wintypes.HANDLE]
+_kernel32.GetPriorityClass.restype = wintypes.DWORD
+_kernel32.GetCurrentProcess.argtypes = []
+_kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+_kernel32.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+_kernel32.SetProcessInformation.restype = wintypes.BOOL
+
+_user32.GetForegroundWindow.argtypes = []
+_user32.GetForegroundWindow.restype = wintypes.HWND
+_user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+_user32.GetWindowThreadProcessId.restype = wintypes.DWORD
 
 _psapi.EnumProcesses.argtypes = [
     ctypes.POINTER(wintypes.DWORD),
@@ -180,7 +205,7 @@ class OptimizerEngine:
         self.active_power_scheme = None
         self.selected_target_scheme_guid = "AUTO"  # "AUTO" or custom GUID
         self.registry_backups = {}
-        self.boosted_pids = set()
+        self.boosted_pids = {}  # pid -> original priority class
         self._log_lock = threading.Lock()
         self.logs = []
         self.recovered_unclean_vault = False
@@ -268,6 +293,23 @@ class OptimizerEngine:
     # -------------------------------------------------------------
     # 1. Timer Resolution (Input Delay Reduction)
     # -------------------------------------------------------------
+    def _set_win11_timer_throttling(self, ignore_throttling: bool):
+        """Ensure Windows 11 does not throttle 1.0ms timer resolution when minimized."""
+        try:
+            state = PROCESS_POWER_THROTTLING_STATE(
+                Version=PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                ControlMask=PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION if ignore_throttling else 0,
+                StateMask=0,
+            )
+            _kernel32.SetProcessInformation(
+                _kernel32.GetCurrentProcess(),
+                ProcessPowerThrottling,
+                ctypes.byref(state),
+                ctypes.sizeof(state),
+            )
+        except Exception:
+            pass
+
     def enable_high_precision_timer(self) -> bool:
         """
         Request 1.0 ms multimedia timer interrupt resolution (default Windows is ~15.6 ms).
@@ -275,6 +317,7 @@ class OptimizerEngine:
         Works without Administrator privileges.
         """
         try:
+            self._set_win11_timer_throttling(True)
             res = _winmm.timeBeginPeriod(1)
             if res == 0:  # TIMERR_NOERROR
                 self.timer_resolution_active = True
@@ -291,6 +334,7 @@ class OptimizerEngine:
         if self.timer_resolution_active:
             try:
                 _winmm.timeEndPeriod(1)
+                self._set_win11_timer_throttling(False)
                 self.timer_resolution_active = False
                 self.log("[OK] Timer resolution restored to standard Windows default.")
             except Exception as e:
@@ -437,13 +481,15 @@ class OptimizerEngine:
             self._backup_and_set_reg(winreg.HKEY_LOCAL_MACHINE, game_task_key, "Priority", winreg.REG_DWORD, 6)
             self._backup_and_set_reg(winreg.HKEY_LOCAL_MACHINE, game_task_key, "Scheduling Category", winreg.REG_SZ, "High")
 
-            # 3. TCP Latency tweaks on active interfaces
+            # 3. TCP Latency tweaks on active interfaces only
             tcp_interfaces_path = r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces"
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, tcp_interfaces_path, 0, winreg.KEY_READ) as iface_key:
                 num_subkeys = winreg.QueryInfoKey(iface_key)[0]
                 for i in range(num_subkeys):
                     sub_name = winreg.EnumKey(iface_key, i)
                     sub_path = f"{tcp_interfaces_path}\\{sub_name}"
+                    if not self._is_active_tcp_interface(sub_path):
+                        continue
                     self._backup_and_set_reg(winreg.HKEY_LOCAL_MACHINE, sub_path, "TcpAckFrequency", winreg.REG_DWORD, 1)
                     self._backup_and_set_reg(winreg.HKEY_LOCAL_MACHINE, sub_path, "TCPNoDelay", winreg.REG_DWORD, 1)
 
@@ -452,6 +498,24 @@ class OptimizerEngine:
         except Exception as e:
             self.log(f"[WARN] Error applying network tweaks: {e}")
             return False
+
+    @staticmethod
+    def _is_active_tcp_interface(sub_path: str) -> bool:
+        """Check whether a TCP interface subkey has an active IPv4 address."""
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, sub_path, 0, winreg.KEY_READ) as k:
+                for val_name in ("DhcpIPAddress", "IPAddress"):
+                    try:
+                        val, _ = winreg.QueryValueEx(k, val_name)
+                        if isinstance(val, list):
+                            val = next((x for x in val if x and x != "0.0.0.0"), "")
+                        if isinstance(val, str) and val.strip() and val.strip() != "0.0.0.0":
+                            return True
+                    except FileNotFoundError:
+                        continue
+        except Exception:
+            pass
+        return False
 
     def _backup_and_set_reg(self, root_key, sub_path, val_name, val_type, new_val):
         """Read original registry value, save in backup dictionary, then set new value."""
@@ -516,10 +580,48 @@ class OptimizerEngine:
     # -------------------------------------------------------------
     # 4. Game Process Priority Optimization
     # -------------------------------------------------------------
+    def _elevate_pid_if_game(self, pid: int):
+        """Elevate pid to HIGH_PRIORITY_CLASS if it matches POPULAR_GAMES, saving original priority."""
+        if pid <= 4 or pid in self.boosted_pids:
+            return None
+        h_proc = _kernel32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_INFORMATION, False, pid)
+        if not h_proc:
+            return None
+        try:
+            name_buf = ctypes.create_unicode_buffer(260)
+            size = wintypes.DWORD(260)
+            if _kernel32.QueryFullProcessImageNameW(h_proc, 0, name_buf, ctypes.byref(size)):
+                exe_name = name_buf.value.split("\\")[-1].lower()
+                if exe_name in POPULAR_GAMES:
+                    orig_prio = _kernel32.GetPriorityClass(h_proc) or NORMAL_PRIORITY_CLASS
+                    if _kernel32.SetPriorityClass(h_proc, HIGH_PRIORITY_CLASS):
+                        self.boosted_pids[pid] = orig_prio
+                        self.log(f"[OK] Game process priority elevated: {exe_name} (PID: {pid})")
+                        return exe_name
+        finally:
+            _kernel32.CloseHandle(h_proc)
+        return None
+
+    def check_and_boost_foreground_game(self):
+        """Continuously detect newly opened foreground games while Boost is active."""
+        if not self.is_boosted:
+            return None
+        try:
+            hwnd = _user32.GetForegroundWindow()
+            if not hwnd:
+                return None
+            pid = wintypes.DWORD(0)
+            _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value:
+                return self._elevate_pid_if_game(pid.value)
+        except Exception:
+            pass
+        return None
+
     def boost_running_games(self) -> list:
         """
-        Scan running processes. If a known game (e.g. World War Z, Fortnite, etc.) is found,
-        temporarily set its CPU priority class to High.
+        Scan running processes. If a known game is found,
+        temporarily set its CPU priority class to High and record original priority.
         """
         boosted = []
         try:
@@ -532,37 +634,21 @@ class OptimizerEngine:
 
             num_procs = bytes_ret.value // ctypes.sizeof(wintypes.DWORD)
             for i in range(num_procs):
-                pid = pids[i]
-                if pid <= 4:
-                    continue
-                h_proc = _kernel32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_INFORMATION, False, pid)
-                if not h_proc:
-                    continue
-
-                try:
-                    name_buf = ctypes.create_unicode_buffer(260)
-                    size = wintypes.DWORD(260)
-                    if _kernel32.QueryFullProcessImageNameW(h_proc, 0, name_buf, ctypes.byref(size)):
-                        exe_name = name_buf.value.split('\\')[-1].lower()
-                        if exe_name in POPULAR_GAMES:
-                            _kernel32.SetPriorityClass(h_proc, HIGH_PRIORITY_CLASS)
-                            self.boosted_pids.add(pid)
-                            boosted.append(exe_name)
-                            self.log(f"[OK] Game process priority elevated: {exe_name} (PID: {pid})")
-                finally:
-                    _kernel32.CloseHandle(h_proc)
+                exe = self._elevate_pid_if_game(pids[i])
+                if exe:
+                    boosted.append(exe)
         except Exception as e:
             self.log(f"[WARN] Game priority scan error: {e}")
         return boosted
 
     def restore_game_priorities(self):
-        """Restore boosted game processes back to Normal priority."""
-        for pid in list(self.boosted_pids):
+        """Restore boosted game processes back to their exact original priority class."""
+        for pid, orig_prio in list(self.boosted_pids.items()):
             try:
                 h_proc = _kernel32.OpenProcess(PROCESS_SET_INFORMATION, False, pid)
                 if h_proc:
                     try:
-                        _kernel32.SetPriorityClass(h_proc, NORMAL_PRIORITY_CLASS)
+                        _kernel32.SetPriorityClass(h_proc, orig_prio or NORMAL_PRIORITY_CLASS)
                     finally:
                         _kernel32.CloseHandle(h_proc)
             except Exception:

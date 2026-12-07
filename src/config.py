@@ -39,6 +39,7 @@ APP_SUBTITLE = "Non-Destructive Game Optimizer & ETW Telemetry"
 # GitHub Auto-Update Config
 GITHUB_REPO = "asdofficial/aeroboost"
 REMOTE_VERSION_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/VERSION.txt"
+REMOTE_MANIFEST_URL = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/docs/product.json"
 DIRECT_UPDATE_URL = f"https://github.com/{GITHUB_REPO}/releases/latest/download/AeroBoost.exe"
 
 # 3 High-Craft Themes: Minimal (Default), Performance, Dashboard
@@ -147,8 +148,8 @@ HUD_POSITIONS = ("top-center", "top-left", "top-right", "bottom-left", "bottom-r
 
 
 def load_ui_settings() -> dict:
-    """Load persisted UI settings (active theme & HUD position)."""
-    default = {"theme": "minimalist", "hud_position": "top-center"}
+    """Load persisted UI settings (active theme, HUD position, auto-purge)."""
+    default = {"theme": "minimalist", "hud_position": "top-center", "auto_purge": False}
     if not os.path.exists(UI_SETTINGS_FILE):
         return default
     try:
@@ -158,6 +159,7 @@ def load_ui_settings() -> dict:
             return {
                 "theme": data["theme"] if data.get("theme") in THEMES else "minimalist",
                 "hud_position": data["hud_position"] if data.get("hud_position") in HUD_POSITIONS else "top-center",
+                "auto_purge": bool(data.get("auto_purge", False)),
             }
     except Exception:
         pass
@@ -170,9 +172,11 @@ def save_ui_settings(data: dict):
         current = load_ui_settings()
         theme = data.get("theme", current["theme"])
         hud_pos = data.get("hud_position", current["hud_position"])
+        auto_purge = data.get("auto_purge", current["auto_purge"])
         payload = {
             "theme": theme if theme in THEMES else "minimalist",
             "hud_position": hud_pos if hud_pos in HUD_POSITIONS else "top-center",
+            "auto_purge": bool(auto_purge),
         }
         with open(UI_SETTINGS_FILE, "w", encoding="utf-8") as f:
             json.dump(payload, f, indent=2)

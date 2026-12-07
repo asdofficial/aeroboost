@@ -76,14 +76,16 @@ class MemoryManager:
             }
         return {"total_gb": 16.0, "used_gb": 8.0, "avail_gb": 8.0, "load_percent": 50}
 
-    def safe_purge_ram(self) -> dict:
+    def safe_purge_ram(self, excluded_pids=None) -> dict:
         """
         Execute safe memory optimization.
-        Iterates over active processes and calls EmptyWorkingSet.
-        Windows safely pushes idle pages to standby cache without closing apps.
+        Iterates over active processes and calls EmptyWorkingSet,
+        skipping Windows core processes, AeroBoost itself, and any excluded game PIDs.
         """
         before = self.get_ram_info()
         own_pid = os.getpid()
+        skip_pids = set(excluded_pids) if excluded_pids else set()
+        skip_pids.add(own_pid)
 
         cb = wintypes.DWORD(4096 * ctypes.sizeof(wintypes.DWORD))
         pids = (wintypes.DWORD * 4096)()
@@ -94,7 +96,7 @@ class MemoryManager:
             num_procs = bytes_returned.value // ctypes.sizeof(wintypes.DWORD)
             for i in range(num_procs):
                 pid = pids[i]
-                if pid <= 4 or pid == own_pid:
+                if pid <= 4 or pid in skip_pids:
                     continue
                 h_proc = _kernel32.OpenProcess(
                     PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA,
@@ -124,7 +126,7 @@ class MemoryManager:
             "after_load": after["load_percent"]
         }
 
-    def check_auto_purge(self) -> bool:
+    def check_auto_purge(self, excluded_pids=None) -> bool:
         """Check if RAM exceeds threshold and cooldown has passed."""
         if not self.auto_purge_enabled:
             return False
@@ -135,6 +137,6 @@ class MemoryManager:
 
         ram = self.get_ram_info()
         if ram["load_percent"] >= self.auto_purge_threshold:
-            self.safe_purge_ram()
+            self.safe_purge_ram(excluded_pids=excluded_pids)
             return True
         return False

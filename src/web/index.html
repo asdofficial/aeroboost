@@ -402,6 +402,16 @@
             <button class="btn" onclick="apiCall('rescan_power_plans')">Rescan Plans</button>
             <button class="btn" onclick="onRestoreDefaults()">Restore Defaults</button>
           </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);padding-top:14px;margin-top:4px;">
+            <div>
+              <div style="font-size:13px;font-weight:600;">Auto-Free RAM (at 85% usage)</div>
+              <div class="lbl">Automatically trims idle background apps without touching active games.</div>
+            </div>
+            <div class="hud-switch" id="auto-purge-switch" onclick="onToggleAutoPurge()">
+              <span>Auto</span>
+              <div class="hud-switch-track"><div class="hud-switch-knob"></div></div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -641,6 +651,7 @@
     document.querySelectorAll(".min-tab").forEach(t => {
       t.classList.toggle("active", t.id === "tab-" + tab);
     });
+    apiCall("set_process_scan_enabled", tab === "Telemetry");
   }
 
   async function onThemeChange(themeKey) {
@@ -662,6 +673,16 @@
     if (res) {
       showToast(res.is_boosted ? "Gaming Boost enabled." : "Restored original Windows state.");
       refreshState();
+    }
+  }
+
+  async function onToggleAutoPurge() {
+    const sw = document.getElementById("auto-purge-switch");
+    const next = !(sw && sw.classList.contains("on"));
+    const res = await apiCall("set_auto_purge", next);
+    if (res !== null) {
+      if (sw) sw.classList.toggle("on", !!res);
+      showToast(res ? "Auto-Free RAM enabled (85% threshold)." : "Auto-Free RAM disabled.");
     }
   }
 
@@ -794,7 +815,13 @@
   let lastPowerHash = "";
   function syncSelectOptions(sel, items, selectedVal) {
     if (!sel) return;
-    sel.innerHTML = items.map(it => `<option value="${it.value}">${it.label}</option>`).join("");
+    sel.textContent = "";
+    for (const it of items) {
+      const opt = document.createElement("option");
+      opt.value = String(it.value);
+      opt.textContent = String(it.label);
+      sel.appendChild(opt);
+    }
     if (selectedVal !== undefined) sel.value = String(selectedVal);
   }
 
@@ -825,6 +852,8 @@
       b.textContent = s.hud_visible ? "Mini HUD: Active" : "Toggle Mini HUD";
       b.classList.toggle("active-hud", s.hud_visible);
     });
+    const apSw = document.getElementById("auto-purge-switch");
+    if (apSw) apSw.classList.toggle("on", !!s.auto_purge);
     const telSw = document.getElementById("tel-hud-switch");
     if (telSw) telSw.classList.toggle("on", !!s.hud_visible);
     if (s.hud_position) {
@@ -945,16 +974,26 @@
     syncSelectOptions(document.getElementById("tel-disk-sel"), s.disk_options, s.selected_disk_index);
     syncSelectOptions(document.getElementById("tel-mon-sel"), s.mon_options, s.selected_monitor_index);
 
-    // Top Processes & Audit Log
+    // Top Processes & Audit Log (safe textContent rendering, zero innerHTML XSS)
     const procEl = document.getElementById("min-proc-list");
     if (procEl && s.top_processes) {
-      procEl.innerHTML = s.top_processes.map(p =>
-        `<div>${p.name.padEnd(28, "\u00a0")} ${p.ram_mb.toFixed(1).padStart(7, "\u00a0")} MB &nbsp; PID ${p.pid}</div>`
-      ).join("");
+      procEl.textContent = "";
+      for (const p of s.top_processes) {
+        const row = document.createElement("div");
+        const namePad = String(p.name || "").padEnd(28, "\u00a0");
+        const ramPad = Number(p.ram_mb || 0).toFixed(1).padStart(7, "\u00a0");
+        row.textContent = `${namePad} ${ramPad} MB   PID ${p.pid}`;
+        procEl.appendChild(row);
+      }
     }
     const logEl = document.getElementById("min-audit-log");
     if (logEl && s.audit_logs) {
-      logEl.innerHTML = s.audit_logs.map(l => `<div>${l.replace(/</g, "&lt;")}</div>`).join("");
+      logEl.textContent = "";
+      for (const l of s.audit_logs) {
+        const row = document.createElement("div");
+        row.textContent = String(l);
+        logEl.appendChild(row);
+      }
       logEl.scrollTop = logEl.scrollHeight;
     }
   }
