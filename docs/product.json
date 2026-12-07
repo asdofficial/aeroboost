@@ -2,17 +2,17 @@
   "id": "aeroboost",
   "name": "AeroBoost",
   "tagline": "Portable Safe Game Optimizer & Native FPS HUD for Windows",
-  "version": "2.2.2",
+  "version": "2.2.3",
   "releaseDate": "2026-12-07",
   "license": "MIT",
   "repository": "https://github.com/asdofficial/aeroboost",
   "download": {
     "filename": "AeroBoost.exe",
     "url": "https://github.com/asdofficial/aeroboost/releases/latest/download/AeroBoost.exe",
-    "releasePage": "https://github.com/asdofficial/aeroboost/releases/tag/v2.2.2",
-    "sizeBytes": 18792796,
-    "sizeDisplay": "17.92 MB",
-    "sha256": "18be47bc740f7167117ec274a2a6e46937d7447b56e5e9a1f4d20ceeafaaef8d",
+    "releasePage": "https://github.com/asdofficial/aeroboost/releases/tag/v2.2.3",
+    "sizeBytes": 18777246,
+    "sizeDisplay": "17.91 MB",
+    "sha256": "57fd6aa6a82843f9c7aeea8bd82102a25f45cdc0ec44b62692ae933e7a496316",
     "portable": true
   },
   "endpoints": {

@@ -2,6 +2,11 @@
 
 All notable changes to **AeroBoost** are documented in this file.
 
+## [2.2.3] - 2026-12-07
+### Changed
+- Replaced lightning icon with the new geometric delta-wing "A" AeroBoost emblem in the Title Bar, in-app headers, and Windows `.exe` icon (`assets/icon.ico`).
+- Upgraded the **Performance** theme to match Concept 02: hairline stat dividers, smooth cubic-bezier FPS + frame-time dual-line chart with time/FPS axes, dual-bar GPU card (Load + VRAM), mini CPU sparkline, 10-segment Memory bar, `Stability` indicator, and Mini HUD toggle switch.
+
 ## [2.2.2] - 2026-12-07
 ### Fixed
 - Fixed DPI-scaled Mini HUD positioning on 125% / 150% Windows scaling so all 5 positions (`Top Center`, `Top Left`, `Top Right`, `Bottom Left`, `Bottom Right`) stay accurately aligned inside the screen.

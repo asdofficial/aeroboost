@@ -299,7 +299,7 @@ class TestLiveTrialRun(unittest.TestCase):
 
         with open(index_path, "r", encoding="utf-8") as f:
             index_html = f.read()
-        self.assertIn("aeroBoltGrad", index_html)
+        self.assertIn("aeroLogoGrad", index_html)
         self.assertNotIn("01 Minimalist", index_html)
         self.assertNotIn("05 Bento", index_html)
 
