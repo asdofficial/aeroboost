@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to **AeroBoost** are documented in this file.
+
+## [2.2.2] - 2026-12-07
+### Fixed
+- Fixed DPI-scaled Mini HUD positioning on 125% / 150% Windows scaling so all 5 positions (`Top Center`, `Top Left`, `Top Right`, `Bottom Left`, `Bottom Right`) stay accurately aligned inside the screen.
+- Fixed Mini HUD width (`400x28` px) so RAM and FPS values are never cropped.
+- Eliminated Mini HUD toggle lag by pre-creating a hidden WebView2 window and toggling via `.show()` / `.hide()`.
+- Throttled background process and `nvidia-smi` polling intervals to keep CPU overhead minimal.
+
+### Changed
+- Migrated official repository and auto-updater endpoints to `asdofficial/aeroboost`.
+
+## [2.2.0] - 2026-12-07
+### Added
+- Blue lightning SVG branding on the frameless Title Bar and in-app headers.
+- Real-time CPU Temperature monitoring via Windows PDH Thermal Zone counters (with `--°C` fallback when hardware sensors are unavailable).
+- Compact Mini HUD (`FPS | CPU % + Temp | GPU % + Temp | RAM`) without clutter.
+
+### Changed
+- Simplified user-facing terminology across all screens for non-technical users.
+- Renamed appearance themes cleanly to `Minimal`, `Performance`, and `Dashboard`.
+
+## [2.1.0] - 2026-12-06
+### Added
+- Modern Edge WebView2 (`pywebview`) HTML/CSS/SVG interface with 3 instant-switchable themes and native frameless dark title bar.
+- Real-time SVG FPS sparkline and circular GPU ring gauge.
+
+## [1.0.3] - 2026-12-06
+### Added
+- Native Windows ETW (`Microsoft-Windows-DXGI` & `Microsoft-Windows-DxgKrnl`) FPS, frame time, and 1% Low telemetry engine with zero DLL injection.
+- Upgraded RTSS Shared Memory v2 fallback and clear diagnostic messages.
+
+## [1.0.2] - 2026-12-06
+### Security & Reliability
+- Removed all `shell=True` subprocess calls and added strict GUID & HKLM registry allowlists for the State Restore Vault.
+- Hardened HTTPS + PE binary validation in the 1-click auto-updater.
+- Fixed portable `data/` storage resolution in frozen PyInstaller builds.

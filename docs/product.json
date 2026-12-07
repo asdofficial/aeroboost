@@ -1,0 +1,69 @@
+{
+  "id": "aeroboost",
+  "name": "AeroBoost",
+  "tagline": "Portable Safe Game Optimizer & Native FPS HUD for Windows",
+  "version": "2.2.2",
+  "releaseDate": "2026-12-07",
+  "license": "MIT",
+  "repository": "https://github.com/asdofficial/aeroboost",
+  "download": {
+    "filename": "AeroBoost.exe",
+    "url": "https://github.com/asdofficial/aeroboost/releases/latest/download/AeroBoost.exe",
+    "releasePage": "https://github.com/asdofficial/aeroboost/releases/tag/v2.2.2",
+    "sizeBytes": 18792796,
+    "sizeDisplay": "17.92 MB",
+    "sha256": "18be47bc740f7167117ec274a2a6e46937d7447b56e5e9a1f4d20ceeafaaef8d",
+    "portable": true
+  },
+  "endpoints": {
+    "versionCheck": "https://raw.githubusercontent.com/asdofficial/aeroboost/main/VERSION.txt",
+    "manifest": "https://raw.githubusercontent.com/asdofficial/aeroboost/main/docs/product.json",
+    "documentation": "https://raw.githubusercontent.com/asdofficial/aeroboost/main/docs/DOCUMENTATION.md",
+    "readme": "https://raw.githubusercontent.com/asdofficial/aeroboost/main/README.md",
+    "latestReleaseApi": "https://api.github.com/repos/asdofficial/aeroboost/releases/latest"
+  },
+  "requirements": {
+    "os": "Windows 10 / Windows 11 (64-bit)",
+    "runtime": "Microsoft Edge WebView2 (Built-in on Windows 11)",
+    "privileges": "Standard User (Administrator optional for Live FPS & Network TCP tuning)"
+  },
+  "themes": [
+    {
+      "id": "minimalist",
+      "name": "Minimal",
+      "previewImage": "https://raw.githubusercontent.com/asdofficial/aeroboost/main/docs/images/preview_minimal.jpg"
+    },
+    {
+      "id": "telemetry",
+      "name": "Performance",
+      "previewImage": "https://raw.githubusercontent.com/asdofficial/aeroboost/main/docs/images/preview_performance.jpg"
+    },
+    {
+      "id": "bento",
+      "name": "Dashboard",
+      "previewImage": "https://raw.githubusercontent.com/asdofficial/aeroboost/main/docs/images/preview_dashboard.jpg"
+    }
+  ],
+  "features": [
+    {
+      "title": "Native In-Game FPS & Frame Time",
+      "description": "Reads real-time FPS, frame time (ms), and 1% Low via Windows Kernel Event Tracing (ETW) or RTSS with zero DLL injection — 100% anti-cheat safe."
+    },
+    {
+      "title": "1-Click Gaming Boost & Auto-Restore",
+      "description": "Switches to your selected Windows Power Plan, enables 1.0ms fast timer response, elevates active game priority, and automatically restores all original settings on disable or exit."
+    },
+    {
+      "title": "Compact Always-On-Top Mini HUD",
+      "description": "Ultra-slim 400x28 floating overlay showing FPS, CPU % + Temp, GPU % + Temp, and RAM with 5 persistent screen positions."
+    },
+    {
+      "title": "Safe RAM Optimizer",
+      "description": "Uses Windows EmptyWorkingSet API to trim idle background memory without closing or crashing any running applications."
+    },
+    {
+      "title": "Multi-GPU, Multi-Disk & CPU Temp",
+      "description": "Monitors dedicated & integrated GPUs, active disk usage %, CPU load & thermal zone temperature, and network ping."
+    }
+  ]
+}
